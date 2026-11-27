@@ -34,12 +34,4 @@ test("journal reads complete lines and commits its cursor explicitly", async () 
   const second = await tail.read();
   assert.deepEqual(second.events.map((item) => item.id), ["event-2"]);
   await second.commit();
-
-  await appendFile(
-    journal,
-    `${JSON.stringify({ ...event, id: "event-3", agentId: undefined, jobId: "agent-1" })}\n`,
-  );
-  const legacy = await tail.read();
-  assert.equal(legacy.events[0]?.agentId, "agent-1");
-  await legacy.commit();
 });

@@ -109,7 +109,7 @@ func newRoot(stateRoot string, agents fs.InodeEmbedder, control *controller) *ro
 					agentPath:    childAgentPath,
 					control:      control,
 				}
-			case agent.EmptyLowerDirName, agent.WorkDirName, agent.UpperDirName, agent.InquiriesDirName, agent.AnswersDirName:
+			case agent.EmptyLowerDirName, agent.UpperDirName, agent.InquiriesDirName, agent.AnswersDirName:
 				return &securedNode{
 					LoopbackNode: &fs.LoopbackNode{RootData: rootData},
 					agentPath:    agentPathForRelative(path),

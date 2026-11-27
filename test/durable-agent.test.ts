@@ -14,7 +14,7 @@ test("a prompt runs through Durable and writes response, done, and status", asyn
   const mountRoot = join(root, "mount");
   const agentId = "actual/child";
   const agentDir = join(mountRoot, "agents", "actual", "agents", "child");
-  await mkdir(join(agentDir, "work"), { recursive: true });
+  await mkdir(agentDir, { recursive: true });
   await mkdir(sessionDir(stateRoot, agentId), { recursive: true });
   await mkdir(join(stateRoot, ".raf"), { recursive: true });
   await writeFile(
@@ -144,7 +144,7 @@ test("an inquiry answer wakes the parked Durable tool", async () => {
   const mountRoot = join(root, "mount");
   const agentId = "agent-1";
   const agentDir = join(mountRoot, "agents", agentId);
-  await mkdir(join(agentDir, "work"), { recursive: true });
+  await mkdir(agentDir, { recursive: true });
   await mkdir(sessionDir(stateRoot, agentId), { recursive: true });
 
   const faux = fauxProvider();
@@ -209,7 +209,7 @@ test("a JSON inquiry answer reaches the tool as structured JSON", async () => {
   const mountRoot = join(root, "mount");
   const agentId = "agent-1";
   const agentDir = join(mountRoot, "agents", agentId);
-  await mkdir(join(agentDir, "work"), { recursive: true });
+  await mkdir(agentDir, { recursive: true });
   await mkdir(sessionDir(stateRoot, agentId), { recursive: true });
 
   const faux = fauxProvider();

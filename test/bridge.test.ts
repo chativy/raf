@@ -11,7 +11,7 @@ test("bridge routes a journal prompt to a Durable worker", { timeout: 15_000 }, 
   const mountRoot = join(root, "mount");
   const agentId = "actual/child";
   const mountedAgent = join(mountRoot, "agents", "actual", "agents", "child");
-  await mkdir(join(mountedAgent, "work"), { recursive: true });
+  await mkdir(mountedAgent, { recursive: true });
   await mkdir(join(stateRoot, ".raf"), { recursive: true });
   await writeFile(
     join(mountedAgent, "config.json"),
@@ -75,7 +75,7 @@ test("bridge keeps running when a worker cannot start", async () => {
   const mountRoot = join(root, "mount");
   const agentId = "agent-1";
   const agentDir = join(mountRoot, "agents", agentId);
-  await mkdir(join(agentDir, "work"), { recursive: true });
+  await mkdir(agentDir, { recursive: true });
   await mkdir(join(stateRoot, ".raf"), { recursive: true });
   await writeFile(
     join(stateRoot, ".raf", "identities.json"),
@@ -119,7 +119,7 @@ test("bridge recovers a queued prompt that was already committed", { timeout: 15
   const agentId = "agent-1";
   const agentDir = join(mountRoot, "agents", agentId);
   const backingAgent = join(stateRoot, "agents", agentId);
-  await mkdir(join(agentDir, "work"), { recursive: true });
+  await mkdir(agentDir, { recursive: true });
   await mkdir(backingAgent, { recursive: true });
   await mkdir(join(stateRoot, ".raf"), { recursive: true });
   await writeFile(
@@ -178,7 +178,7 @@ test("a steer event reactivates a done agent", { timeout: 15_000 }, async () => 
   const mountRoot = join(root, "mount");
   const agentId = "agent-1";
   const agentDir = join(mountRoot, "agents", agentId);
-  await mkdir(join(agentDir, "work"), { recursive: true });
+  await mkdir(agentDir, { recursive: true });
   await mkdir(join(stateRoot, ".raf"), { recursive: true });
   await writeFile(
     join(agentDir, "config.json"),

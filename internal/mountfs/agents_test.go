@@ -71,9 +71,6 @@ func TestAgentReaddirReturnsUniqueNames(t *testing.T) {
 			t.Fatalf("missing entry %q in %v", name, seen)
 		}
 	}
-	if _, exists := seen[agent.WorkDirName]; exists {
-		t.Fatalf("legacy work entry is visible in %v", seen)
-	}
 	if _, exists := seen[agent.InquiryFileName]; exists {
 		t.Fatalf("inquiry is visible outside inquiry state in %v", seen)
 	}

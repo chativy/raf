@@ -20,14 +20,13 @@ const (
 )
 
 type Record struct {
-	Path          string     `json:"path"`
-	UID           uint32     `json:"uid"`
-	GID           uint32     `json:"gid"`
-	CreatorUID    uint32     `json:"creatorUid"`
-	CreatorAgent  string     `json:"creatorAgent,omitempty"`
-	CreatedAt     time.Time  `json:"createdAt"`
-	ActivatedAt   *time.Time `json:"activatedAt,omitempty"`
-	LegacyCreator string     `json:"creatorJob,omitempty"`
+	Path         string     `json:"path"`
+	UID          uint32     `json:"uid"`
+	GID          uint32     `json:"gid"`
+	CreatorUID   uint32     `json:"creatorUid"`
+	CreatorAgent string     `json:"creatorAgent,omitempty"`
+	CreatedAt    time.Time  `json:"createdAt"`
+	ActivatedAt  *time.Time `json:"activatedAt,omitempty"`
 }
 
 type state struct {
@@ -60,19 +59,8 @@ func Open(stateRoot string, adminUID uint32) (*Store, error) {
 	if err := json.Unmarshal(data, &saved); err != nil {
 		return nil, fmt.Errorf("decode identities: %w", err)
 	}
-	migrated := false
 	for _, record := range saved.Records {
-		if record.CreatorAgent == "" {
-			record.CreatorAgent = record.LegacyCreator
-			migrated = migrated || record.CreatorAgent != ""
-		}
-		record.LegacyCreator = ""
 		store.records[record.Path] = record
-	}
-	if migrated {
-		if err := store.save(); err != nil {
-			return nil, err
-		}
 	}
 	return store, nil
 }

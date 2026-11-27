@@ -3,7 +3,6 @@ package identity
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/chativy/raf/internal/agent"
@@ -69,35 +68,5 @@ func TestIdentityStorePersistsAllocations(t *testing.T) {
 	}
 	if _, err := reopened.Ensure("forbidden", 2000); err == nil {
 		t.Fatal("non-admin created a top-level agent")
-	}
-}
-
-func TestIdentityStoreReadsLegacyCreatorField(t *testing.T) {
-	root := t.TempDir()
-	directory := filepath.Join(root, ".raf")
-	if err := os.MkdirAll(directory, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(
-		filepath.Join(directory, "identities.json"),
-		[]byte(`{"records":[{"path":"parent/child","uid":45001,"gid":45001,"creatorUid":45000,"creatorJob":"parent","createdAt":"2026-01-01T00:00:00Z"}]}`),
-		0o600,
-	); err != nil {
-		t.Fatal(err)
-	}
-	store, err := Open(root, 1000)
-	if err != nil {
-		t.Fatal(err)
-	}
-	record, exists := store.Record("parent/child")
-	if !exists || record.CreatorAgent != "parent" {
-		t.Fatalf("record = %+v, exists = %v", record, exists)
-	}
-	data, err := os.ReadFile(filepath.Join(directory, "identities.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(data), `"creatorJob"`) || !strings.Contains(string(data), `"creatorAgent": "parent"`) {
-		t.Fatalf("identity file was not migrated: %s", data)
 	}
 }

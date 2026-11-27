@@ -24,7 +24,6 @@ const (
 	AgentsDirName         = "agents"
 	EmptyLowerDirName     = ".lower"
 	UpperDirName          = "upper"
-	WorkDirName           = "work"
 	SubagentsDirName      = AgentsDirName
 )
 

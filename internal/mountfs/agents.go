@@ -37,7 +37,7 @@ func isReservedAgentName(name string) bool {
 	switch name {
 	case agent.ConfigFileName, agent.TemplateFileName, agent.PromptFileName, agent.SteerFileName, agent.CancelFileName, agent.InquiryFileName,
 		agent.StatusFileName, agent.DoneFileName, agent.ResponseFileName, agent.FinalResponseFileName,
-		agent.SubagentsDirName, agent.EmptyLowerDirName, agent.UpperDirName, agent.WorkDirName, agent.InquiriesDirName, agent.AnswersDirName:
+		agent.SubagentsDirName, agent.EmptyLowerDirName, agent.UpperDirName, agent.InquiriesDirName, agent.AnswersDirName:
 		return true
 	default:
 		return false
@@ -354,8 +354,6 @@ func (n *agentNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut)
 		return child, errno
 	}
 	switch name {
-	case agent.WorkDirName:
-		return nil, syscall.ENOENT
 	case agent.EmptyLowerDirName, agent.UpperDirName, agent.InquiriesDirName, agent.AnswersDirName:
 		return nil, syscall.ENOENT
 	case agent.PromptFileName:
@@ -543,7 +541,6 @@ func (n *agentNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
 		agent.FinalResponseFileName,
 		agent.SubagentsDirName,
 		agent.EmptyLowerDirName,
-		agent.WorkDirName,
 		agent.UpperDirName,
 		agent.InquiriesDirName,
 		agent.AnswersDirName,

@@ -22,62 +22,6 @@ func TestEnsureAgentsRootDoesNotCreateStatusPlaceholders(t *testing.T) {
 	}
 }
 
-func TestEnsureAgentsRootMigratesLegacyAgentDirectories(t *testing.T) {
-	root := t.TempDir()
-	child := filepath.Join(root, "jobs", "parent", "jobs", "child")
-	session := filepath.Join(root, ".raf", "sessions", "parent", "jobs", "child")
-	if err := os.MkdirAll(child, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(session, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := EnsureAgentsRoot(root); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(root, "agents", "parent", "agents", "child")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(root, ".raf", "sessions", "parent", "agents", "child")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(root, "jobs")); !os.IsNotExist(err) {
-		t.Fatalf("legacy root remains: %v", err)
-	}
-}
-
-func TestEnsureAgentsRootMigratesLegacyRuntimeDirectory(t *testing.T) {
-	root := t.TempDir()
-	legacy := filepath.Join(root, ".reactivefuse", "sessions", "agent-1")
-	if err := os.MkdirAll(legacy, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := EnsureAgentsRoot(root); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(root, ".raf", "sessions", "agent-1")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(root, ".reactivefuse")); !os.IsNotExist(err) {
-		t.Fatalf("legacy runtime directory remains: %v", err)
-	}
-}
-
-func TestEnsureAgentsRootSkipsInaccessibleSessionDirectories(t *testing.T) {
-	root := t.TempDir()
-	inaccessible := filepath.Join(root, ".raf", "sessions", "private")
-	if err := os.MkdirAll(inaccessible, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(inaccessible, 0); err != nil {
-		t.Fatal(err)
-	}
-	defer os.Chmod(inaccessible, 0o700)
-	if err := EnsureAgentsRoot(root); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestWriteAndReadStatus(t *testing.T) {
 	agentDir := t.TempDir()
 	if err := Write(agentDir, Running, "agent active"); err != nil {

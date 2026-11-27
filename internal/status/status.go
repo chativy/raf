@@ -2,7 +2,6 @@ package status
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -42,100 +41,11 @@ func Parse(value string) (Status, error) {
 }
 
 func EnsureAgentsRoot(root string) error {
-	if err := migrateRuntimeDir(root); err != nil {
-		return err
-	}
-	legacy := filepath.Join(root, "jobs")
-	current := filepath.Join(root, "agents")
-	if _, err := os.Stat(current); os.IsNotExist(err) {
-		if _, legacyErr := os.Stat(legacy); legacyErr == nil {
-			if err := os.Rename(legacy, current); err != nil {
-				return fmt.Errorf("migrate jobs to agents: %w", err)
-			}
-		} else if !os.IsNotExist(legacyErr) {
-			return fmt.Errorf("stat legacy jobs directory: %w", legacyErr)
-		}
-	} else if err != nil {
-		return fmt.Errorf("stat agents directory: %w", err)
-	}
-	if err := os.MkdirAll(current, 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "agents"), 0o755); err != nil {
 		return fmt.Errorf("create agents directory: %w", err)
 	}
-	if err := migrateNestedAgents(current); err != nil {
-		return err
-	}
-	sessions := filepath.Join(root, ".raf", "sessions")
-	if _, err := os.Stat(sessions); err == nil {
-		if err := migrateNestedAgents(sessions); err != nil {
-			return err
-		}
-	} else if !os.IsNotExist(err) {
-		return fmt.Errorf("stat sessions directory: %w", err)
-	}
-	return nil
-}
-
-func migrateRuntimeDir(root string) error {
-	legacy := filepath.Join(root, ".reactivefuse")
-	current := filepath.Join(root, ".raf")
-	if _, err := os.Stat(current); os.IsNotExist(err) {
-		if _, legacyErr := os.Stat(legacy); legacyErr == nil {
-			if err := os.Rename(legacy, current); err != nil {
-				return fmt.Errorf("migrate runtime directory: %w", err)
-			}
-		} else if !os.IsNotExist(legacyErr) {
-			return fmt.Errorf("stat legacy runtime directory: %w", legacyErr)
-		}
-	} else if err != nil {
-		return fmt.Errorf("stat runtime directory: %w", err)
-	}
-	if err := os.MkdirAll(current, 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, ".raf"), 0o700); err != nil {
 		return fmt.Errorf("create runtime directory: %w", err)
-	}
-	return nil
-}
-
-func migrateNestedAgents(parent string) error {
-	entries, err := os.ReadDir(parent)
-	if errors.Is(err, os.ErrPermission) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("read agents directory: %w", err)
-	}
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		agentDir := filepath.Join(parent, entry.Name())
-		legacy := filepath.Join(agentDir, "jobs")
-		current := filepath.Join(agentDir, "agents")
-		_, currentErr := os.Stat(current)
-		if os.IsNotExist(currentErr) {
-			if _, legacyErr := os.Stat(legacy); legacyErr == nil {
-				if err := os.Rename(legacy, current); err != nil {
-					if errors.Is(err, os.ErrPermission) {
-						continue
-					}
-					return fmt.Errorf("migrate nested jobs under %s: %w", agentDir, err)
-				}
-				currentErr = nil
-			} else if errors.Is(legacyErr, os.ErrPermission) {
-				continue
-			} else if !os.IsNotExist(legacyErr) {
-				return fmt.Errorf("stat nested legacy jobs under %s: %w", agentDir, legacyErr)
-			}
-		} else if errors.Is(currentErr, os.ErrPermission) {
-			continue
-		} else if currentErr != nil {
-			return fmt.Errorf("stat nested agents under %s: %w", agentDir, currentErr)
-		}
-		if currentErr != nil {
-			continue
-		}
-		if err := migrateNestedAgents(current); err != nil {
-			return err
-		}
 	}
 	return nil
 }
