@@ -21,12 +21,12 @@ test("Anthropic-compatible base URL and custom model ID override the catalog", (
 
 test("an empty config resolves the Anthropic-compatible model from the environment", () => {
   const previous = {
-    provider: process.env.REACTIVEFUSE_MODEL_PROVIDER,
-    model: process.env.REACTIVEFUSE_MODEL_ID,
+    provider: process.env.RAF_MODEL_PROVIDER,
+    model: process.env.RAF_MODEL_ID,
     anthropic: process.env.ANTHROPIC_MODEL,
   };
-  delete process.env.REACTIVEFUSE_MODEL_PROVIDER;
-  delete process.env.REACTIVEFUSE_MODEL_ID;
+  delete process.env.RAF_MODEL_PROVIDER;
+  delete process.env.RAF_MODEL_ID;
   process.env.ANTHROPIC_MODEL = "gateway-model";
   try {
     assert.deepEqual(resolveModelConfig({}), {
@@ -34,8 +34,8 @@ test("an empty config resolves the Anthropic-compatible model from the environme
       modelId: "gateway-model",
     });
   } finally {
-    restore("REACTIVEFUSE_MODEL_PROVIDER", previous.provider);
-    restore("REACTIVEFUSE_MODEL_ID", previous.model);
+    restore("RAF_MODEL_PROVIDER", previous.provider);
+    restore("RAF_MODEL_ID", previous.model);
     restore("ANTHROPIC_MODEL", previous.anthropic);
   }
 });

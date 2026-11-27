@@ -15,5 +15,5 @@ export function backingAgentDir(stateRoot: string, agentId: string): string {
 }
 
 export function sessionDir(stateRoot: string, agentId: string): string {
-  return join(stateRoot, ".reactivefuse", "sessions", storageRelative(agentId));
+  return join(stateRoot, ".raf", "sessions", storageRelative(agentId));
 }

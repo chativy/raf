@@ -40,9 +40,9 @@ const configText = await readFile(join(mountedAgentDir(mountRoot, agentId), "con
 const config = JSON.parse(configText) as AgentConfig;
 const model = resolveModelConfig(config);
 const models =
-  process.env.REACTIVEFUSE_TEST_RESPONSE === undefined
+  process.env.RAF_TEST_RESPONSE === undefined
     ? createProductionModels(model.provider, model)
-    : createTestModels(process.env.REACTIVEFUSE_TEST_RESPONSE);
+    : createTestModels(process.env.RAF_TEST_RESPONSE);
 const agent = await DurableAgent.open({
   stateRoot,
   mountRoot,

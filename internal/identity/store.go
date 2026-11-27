@@ -44,7 +44,7 @@ type Store struct {
 
 func Open(stateRoot string, adminUID uint32) (*Store, error) {
 	store := &Store{
-		path:       filepath.Join(stateRoot, ".reactivefuse", "identities.json"),
+		path:       filepath.Join(stateRoot, ".raf", "identities.json"),
 		agentsRoot: filepath.Join(stateRoot, "agents"),
 		adminUID:   adminUID,
 		records:    make(map[string]Record),

@@ -28,8 +28,12 @@ const mountRoot = await prepareMountpoint(resolve(values["mount-root"]));
 
 const mount = spawn(
   "go",
-  ["run", "./cmd/reactivefused", "mount", stateRoot, mountRoot],
-  { cwd: process.cwd(), stdio: "inherit" },
+  ["run", "./cmd/rafd", "mount", stateRoot, mountRoot],
+  {
+    cwd: process.cwd(),
+    stdio: "inherit",
+    detached: process.platform !== "win32",
+  },
 );
 let bridge: ChildProcess | undefined;
 let stopping = false;
@@ -89,9 +93,9 @@ function shutdown(signal: NodeJS.Signals, exitCode = 0): Promise<void> {
 async function performShutdown(signal: NodeJS.Signals, exitCode: number): Promise<void> {
   try {
     await stopChild(bridge, signal, 5_000);
-    await stopChild(mount, signal, 8_000);
+    await stopChild(mount, signal, 8_000, true);
     await cleanupMountpoint(mountRoot);
-    await unlink(join(stateRoot, ".reactivefuse", "bridge.lock")).catch(() => {});
+    await unlink(join(stateRoot, ".raf", "bridge.lock")).catch(() => {});
   } finally {
     process.exitCode = exitCode;
   }
@@ -101,18 +105,31 @@ async function stopChild(
   child: ChildProcess | undefined,
   signal: NodeJS.Signals,
   timeoutMs: number,
+  group = false,
 ): Promise<void> {
   if (child === undefined || child.exitCode !== null) return;
   const exited = exitOf(child);
-  child.kill(signal);
+  signalChild(child, signal, group);
   await Promise.race([
     exited,
     new Promise<void>((resolveTimeout) => setTimeout(resolveTimeout, timeoutMs)),
   ]);
   if (child.exitCode === null) {
-    child.kill("SIGKILL");
+    signalChild(child, "SIGKILL", group);
     await exited;
   }
+}
+
+function signalChild(child: ChildProcess, signal: NodeJS.Signals, group: boolean): void {
+  if (group && child.pid !== undefined) {
+    try {
+      process.kill(-child.pid, signal);
+      return;
+    } catch {
+      // Fall back to the direct child when its process group has already gone.
+    }
+  }
+  child.kill(signal);
 }
 
 function exitOf(child: ChildProcess): Promise<number | null> {

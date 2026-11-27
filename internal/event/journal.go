@@ -39,9 +39,9 @@ type Journal struct {
 }
 
 func OpenJournal(root string) (*Journal, error) {
-	directory := filepath.Join(root, ".reactivefuse")
+	directory := filepath.Join(root, ".raf")
 	if err := os.MkdirAll(directory, 0o700); err != nil {
-		return nil, fmt.Errorf("create reactivefuse state directory: %w", err)
+		return nil, fmt.Errorf("create raf state directory: %w", err)
 	}
 	file, err := os.OpenFile(
 		filepath.Join(directory, "events.jsonl"),

@@ -61,7 +61,7 @@ working overlay.
 
 Each agent receives a persistent UID/GID from the configured pool, currently
 `45000-45999`. Allocations live in
-`<state-root>/.reactivefuse/identities.json`. The development default state root
+`<state-root>/.raf/identities.json`. The development default state root
 is `.reactivestate/`.
 
 Creation permission and ownership are separate:
@@ -77,7 +77,7 @@ Creation permission and ownership are separate:
 - A child cannot access its parent or siblings.
 
 The bridge launches workloads through the installed setuid
-`/usr/local/libexec/reactivefuse-exec`. The helper accepts no arbitrary command:
+`/usr/local/libexec/raf-exec`. The helper accepts no arbitrary command:
 it derives the agent path from state, validates the identity range, prepares the
 agent session, and starts the trusted worker with the allocated UID/GID. The
 macFUSE daemon and bridge always run as the normal user.
@@ -121,7 +121,7 @@ uses the agent-local working set, where user-created files and config live
 directly in `upper/`.
 
 If no config exists, the worker uses defaults and resolves the model from
-`REACTIVEFUSE_MODEL_*` or `ANTHROPIC_MODEL`. A non-empty `prompt` in the
+`RAF_MODEL_*` or `ANTHROPIC_MODEL`. A non-empty `prompt` in the
 selected template is copied to the agent root and committed when `.template`
 closes.
 
@@ -145,7 +145,7 @@ markers in upper instead of modifying lower.
 
 After a status transition, the command configured under `stateCommands[target]`
 runs with the agent directory as cwd. It receives the standard state arguments
-and matching `REACTIVEFUSE_*` environment variables.
+and matching `RAF_*` environment variables.
 
 The cached overlay records the `.template` bootstrap and effective config
 source metadata. A write or atomic rename is detected on the next namespace
@@ -281,7 +281,7 @@ Each agent is a Pi Durable conversation. The prompt creates the primary run.
 ## Bridge
 
 The TypeScript bridge owns a durable cursor over
-`.reactivefuse/events.jsonl`. A complete JSONL record is acknowledged only after
+`.raf/events.jsonl`. A complete JSONL record is acknowledged only after
 its event is dispatched. Each active agent has one persistent worker process
 speaking JSON lines over stdin/stdout.
 
@@ -289,19 +289,19 @@ speaking JSON lines over stdin/stdout.
 It creates the runtime directories and shuts both children down together.
 
 - Prompt and steer event IDs are Durable `requestId` values.
-- The worker opens JSONL storage under `.reactivefuse/sessions/`.
+- The worker opens JSONL storage under `.raf/sessions/`.
 - `LiveDoc` updates `response.md`; committed tool start, status, and end records
   append to `response.jsonl`.
 - Settled submissions append answers and write `done` when all active work ends.
 - `ask_user` writes the agent-level `inquiry`, records the question in
   `response.jsonl`, parks on a typed Durable signal, and wakes when the inquiry
   is answered.
-- Workers are launched through `reactivefuse-exec` when a privileged launch path
+- Workers are launched through `raf-exec` when a privileged launch path
   is configured.
 
 ## Skills
 
-System skills come from `~/.pi/skills` and `REACTIVEFUSE_SYSTEM_SKILLS`; agent
+System skills come from `~/.pi/skills` and `RAF_SYSTEM_SKILLS`; agent
 skills come from `skills/**/SKILL.md` in the agent view. The default policy
 combines both sources. The system prompt lists each source, name, description,
 and path; the agent reads the matching file with the normal `read` tool when

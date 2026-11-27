@@ -1,4 +1,4 @@
-// reactivefuse-exec starts a trusted RAF worker as an allocated agent identity.
+// raf-exec starts a trusted RAF worker as an allocated agent identity.
 package main
 
 import (
@@ -32,13 +32,13 @@ type identityState struct {
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
-		fmt.Fprintln(os.Stderr, "reactivefuse-exec:", err)
+		fmt.Fprintln(os.Stderr, "raf-exec:", err)
 		os.Exit(1)
 	}
 }
 
 func run(args []string) error {
-	flags := flag.NewFlagSet("reactivefuse-exec", flag.ContinueOnError)
+	flags := flag.NewFlagSet("raf-exec", flag.ContinueOnError)
 	stateRoot := flags.String("state-root", "", "RAF state root")
 	mountRoot := flags.String("mount-root", "", "RAF mount root")
 	agentPath := flags.String("agent", "", "canonical agent path")
@@ -133,7 +133,7 @@ func loadIdentity(stateRoot, agentPath string) (identityRecord, error) {
 	if err := validateAgentPath(agentPath); err != nil {
 		return identityRecord{}, err
 	}
-	data, err := os.ReadFile(filepath.Join(stateRoot, ".reactivefuse", "identities.json"))
+	data, err := os.ReadFile(filepath.Join(stateRoot, ".raf", "identities.json"))
 	if err != nil {
 		return identityRecord{}, fmt.Errorf("read identities: %w", err)
 	}
@@ -150,7 +150,7 @@ func loadIdentity(stateRoot, agentPath string) (identityRecord, error) {
 }
 
 func prepareSession(stateRoot string, record identityRecord) error {
-	controlRoot := filepath.Join(stateRoot, ".reactivefuse")
+	controlRoot := filepath.Join(stateRoot, ".raf")
 	sessionsRoot := filepath.Join(controlRoot, "sessions")
 	directory := filepath.Join(sessionsRoot, storageRelative(record.Path))
 	if err := os.MkdirAll(directory, 0o700); err != nil {

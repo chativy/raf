@@ -21,7 +21,7 @@ func TestJournalAppendsCompleteEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	file, err := os.Open(filepath.Join(root, ".reactivefuse", "events.jsonl"))
+	file, err := os.Open(filepath.Join(root, ".raf", "events.jsonl"))
 	if err != nil {
 		t.Fatal(err)
 	}

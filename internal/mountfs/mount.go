@@ -79,9 +79,9 @@ func Mount(stateRoot, mountpoint string) (*Mounted, error) {
 	}
 	mountOptions := fuse.MountOptions{
 		AllowOther:    true,
-		Debug:         os.Getenv("REACTIVEFUSE_DEBUG") == "1",
+		Debug:         os.Getenv("RAF_DEBUG") == "1",
 		FsName:        absoluteRoot,
-		Name:          "reactivefuse",
+		Name:          "raf",
 		DisableXAttrs: true,
 		MaxBackground: 32,
 		MaxWrite:      1 << 20,
@@ -94,7 +94,7 @@ func Mount(stateRoot, mountpoint string) (*Mounted, error) {
 		NegativeTimeout: &timeout,
 	}
 	var server server
-	if os.Getenv("REACTIVEFUSE_BACKEND") == "kernel" {
+	if os.Getenv("RAF_BACKEND") == "kernel" {
 		server, err = fs.Mount(absoluteMount, root, options)
 	} else {
 		server, err = fskit.Mount(absoluteMount, root, options)

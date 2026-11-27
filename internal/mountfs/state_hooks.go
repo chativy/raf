@@ -36,11 +36,11 @@ func (c *controller) runStateCommand(agentPath, agentDir string, previous, next 
 	process := exec.Command(command[0], args...)
 	process.Dir = agentDirectory
 	process.Env = append(os.Environ(),
-		"REACTIVEFUSE_AGENT="+agentPath,
-		"REACTIVEFUSE_STATE="+string(next),
-		"REACTIVEFUSE_PREVIOUS_STATE="+string(previous),
-		"REACTIVEFUSE_REASON="+reason,
-		"REACTIVEFUSE_AGENT_DIR="+agentDirectory,
+		"RAF_AGENT="+agentPath,
+		"RAF_STATE="+string(next),
+		"RAF_PREVIOUS_STATE="+string(previous),
+		"RAF_REASON="+reason,
+		"RAF_AGENT_DIR="+agentDirectory,
 	)
 	process.Stdout = os.Stdout
 	process.Stderr = os.Stderr

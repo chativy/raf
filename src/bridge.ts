@@ -10,7 +10,7 @@ import { backingAgentDir, mountedAgentDir, sessionDir } from "./paths.ts";
 import type { AgentConfig, AgentIdentity, JournalEvent, WorkerCommand, WorkerMessage } from "./protocol.ts";
 import { StateFiles } from "./state-files.ts";
 
-const INSTALLED_HELPER = "/usr/local/libexec/reactivefuse-exec";
+const INSTALLED_HELPER = "/usr/local/libexec/raf-exec";
 
 export type BridgeOptions = {
   readonly stateRoot: string;
@@ -32,10 +32,10 @@ export class Bridge {
   constructor(options: BridgeOptions) {
     this.#options = options;
     this.#tail = new JournalTail(
-      join(options.stateRoot, ".reactivefuse", "events.jsonl"),
-      join(options.stateRoot, ".reactivefuse", "bridge-cursor.json"),
+      join(options.stateRoot, ".raf", "events.jsonl"),
+      join(options.stateRoot, ".raf", "bridge-cursor.json"),
     );
-    this.#lockPath = join(options.stateRoot, ".reactivefuse", "bridge.lock");
+    this.#lockPath = join(options.stateRoot, ".raf", "bridge.lock");
   }
 
   async run(): Promise<void> {
@@ -84,7 +84,7 @@ export class Bridge {
     const execPath =
       this.#options.execPath ??
       (this.#options.useInstalledHelper !== false &&
-      process.env.REACTIVEFUSE_DISABLE_HELPER !== "1" &&
+      process.env.RAF_DISABLE_HELPER !== "1" &&
       (await helperAvailable())
         ? INSTALLED_HELPER
         : undefined);
@@ -118,7 +118,7 @@ export class Bridge {
     let identities: { readonly records: readonly AgentIdentity[] };
     try {
       identities = JSON.parse(
-        await readFile(join(this.#options.stateRoot, ".reactivefuse", "identities.json"), "utf8"),
+        await readFile(join(this.#options.stateRoot, ".raf", "identities.json"), "utf8"),
       ) as { readonly records: readonly AgentIdentity[] };
     } catch (error) {
       if (isMissing(error)) return;
@@ -152,8 +152,8 @@ export class Bridge {
   }
 
   async #committedPrompt(agentId: string): Promise<JournalEvent | undefined> {
-    const journal = join(this.#options.stateRoot, ".reactivefuse", "events.jsonl");
-    const cursorPath = join(this.#options.stateRoot, ".reactivefuse", "bridge-cursor.json");
+    const journal = join(this.#options.stateRoot, ".raf", "events.jsonl");
+    const cursorPath = join(this.#options.stateRoot, ".raf", "bridge-cursor.json");
     let offset = 0;
     try {
       offset = Number(JSON.parse(await readFile(cursorPath, "utf8")).offset);
@@ -194,7 +194,7 @@ export class Bridge {
   }
 
   async #acquireLock(): Promise<void> {
-    await mkdir(join(this.#options.stateRoot, ".reactivefuse"), { recursive: true });
+    await mkdir(join(this.#options.stateRoot, ".raf"), { recursive: true });
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
         const handle = await open(this.#lockPath, "wx", 0o600);
@@ -371,8 +371,8 @@ async function prepareSession(
   identity: AgentIdentity,
   privileged: boolean,
 ): Promise<void> {
-  const root = join(stateRoot, ".reactivefuse", "sessions");
-  const controlRoot = join(stateRoot, ".reactivefuse");
+  const root = join(stateRoot, ".raf", "sessions");
+  const controlRoot = join(stateRoot, ".raf");
   const directory = sessionDir(stateRoot, agentId);
   await mkdir(controlRoot, { recursive: true, mode: 0o711 });
   await mkdir(root, { recursive: true, mode: 0o711 });
@@ -415,7 +415,7 @@ async function helperAvailable(): Promise<boolean> {
 }
 
 async function helperNodePath(): Promise<string> {
-  const configured = process.env.REACTIVEFUSE_NODE;
+  const configured = process.env.RAF_NODE;
   if (configured !== undefined && configured !== "") return resolve(configured);
   for (const candidate of ["/opt/homebrew/bin/node", "/usr/local/bin/node"]) {
     try {

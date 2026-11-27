@@ -58,7 +58,12 @@ export async function cleanupMountpoint(
   dependencies: MountLifecycleDependencies = defaultDependencies,
 ): Promise<void> {
   const path = await canonicalMountpoint(requestedPath, dependencies);
-  if (await isMounted(path, dependencies)) await forceUnmount(path, dependencies);
+  if (await isMounted(path, dependencies)) {
+    await forceUnmount(path, dependencies);
+    if (await isMounted(path, dependencies)) {
+      throw new Error(`Mountpoint ${path} is still mounted after force unmount`);
+    }
+  }
 }
 
 async function canonicalMountpoint(
@@ -90,10 +95,21 @@ async function canStat(path: string, dependencies: MountLifecycleDependencies): 
 async function forceUnmount(path: string, dependencies: MountLifecycleDependencies): Promise<void> {
   try {
     await dependencies.run("/usr/sbin/diskutil", ["unmount", "force", path]);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    if (!message.includes("not mounted")) throw error;
+    return;
+  } catch (diskutilError) {
+    try {
+      await dependencies.run("/sbin/umount", ["-f", path]);
+      return;
+    } catch (umountError) {
+      const messages = `${errorMessage(diskutilError)} ${errorMessage(umountError)}`;
+      if (messages.includes("not mounted")) return;
+      throw new Error(`Unable to force-unmount ${path}: ${messages}`);
+    }
   }
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 function isStaleMountError(error: unknown): boolean {

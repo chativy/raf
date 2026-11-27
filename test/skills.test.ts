@@ -6,7 +6,7 @@ import test from "node:test";
 import { discoverSkills, skillPrompt } from "../src/skills.ts";
 
 test("agent skills are discovered from SKILL.md frontmatter", async () => {
-  const root = await mkdtemp(join(tmpdir(), "reactivefuse-skills-"));
+  const root = await mkdtemp(join(tmpdir(), "raf-skills-"));
   const systemRoot = join(root, "system-skills");
   const skillDir = join(root, "skills", "summary");
   const systemSkillDir = join(systemRoot, ".system", "system-one");
@@ -49,12 +49,12 @@ test("agent skills are discovered from SKILL.md frontmatter", async () => {
 });
 
 test("missing skills directory produces no prompt section", async () => {
-  const root = await mkdtemp(join(tmpdir(), "reactivefuse-skills-empty-"));
+  const root = await mkdtemp(join(tmpdir(), "raf-skills-empty-"));
   assert.deepEqual(await discoverSkills(root, "all", []), []);
 });
 
 test("skill modes can restrict system or agent sources", async () => {
-  const root = await mkdtemp(join(tmpdir(), "reactivefuse-skills-mode-"));
+  const root = await mkdtemp(join(tmpdir(), "raf-skills-mode-"));
   const systemRoot = join(root, "system");
   await mkdir(join(root, "skills", "agent"), { recursive: true });
   await mkdir(join(systemRoot, "system"), { recursive: true });

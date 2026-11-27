@@ -8,11 +8,11 @@ if (process.geteuid?.() !== 0) {
   throw new Error("Run this installer with sudo: sudo npm run install-helper");
 }
 
-const destination = "/usr/local/libexec/reactivefuse-exec";
-const temporary = await mkdtemp(join(tmpdir(), "reactivefuse-helper-"));
-const binary = join(temporary, "reactivefuse-exec");
+const destination = "/usr/local/libexec/raf-exec";
+const temporary = await mkdtemp(join(tmpdir(), "raf-helper-"));
+const binary = join(temporary, "raf-exec");
 try {
-  execFileSync("go", ["build", "-o", binary, "./cmd/reactivefuse-exec"], {
+  execFileSync("go", ["build", "-o", binary, "./cmd/raf-exec"], {
     cwd: resolve("."),
     stdio: "inherit",
   });

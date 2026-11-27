@@ -6,13 +6,13 @@ import test from "node:test";
 import { Bridge } from "../src/bridge.ts";
 
 test("bridge routes a journal prompt to a Durable worker", { timeout: 15_000 }, async () => {
-  const root = await mkdtemp(join(tmpdir(), "reactivefuse-bridge-"));
+  const root = await mkdtemp(join(tmpdir(), "raf-bridge-"));
   const stateRoot = join(root, "state");
   const mountRoot = join(root, "mount");
   const agentId = "actual/child";
   const mountedAgent = join(mountRoot, "agents", "actual", "agents", "child");
   await mkdir(join(mountedAgent, "work"), { recursive: true });
-  await mkdir(join(stateRoot, ".reactivefuse"), { recursive: true });
+  await mkdir(join(stateRoot, ".raf"), { recursive: true });
   await writeFile(
     join(mountedAgent, "config.json"),
     JSON.stringify({
@@ -23,7 +23,7 @@ test("bridge routes a journal prompt to a Durable worker", { timeout: 15_000 }, 
     }),
   );
   await writeFile(
-    join(stateRoot, ".reactivefuse", "identities.json"),
+    join(stateRoot, ".raf", "identities.json"),
     JSON.stringify({
       records: [{ path: agentId, uid: 45001, gid: 45001, creatorUid: 501 }],
     }),
@@ -39,12 +39,12 @@ test("bridge routes a journal prompt to a Durable worker", { timeout: 15_000 }, 
     createdAt: new Date().toISOString(),
   };
   await writeFile(
-    join(stateRoot, ".reactivefuse", "events.jsonl"),
+    join(stateRoot, ".raf", "events.jsonl"),
     `${JSON.stringify(event)}\n`,
   );
 
-  const previous = process.env.REACTIVEFUSE_TEST_RESPONSE;
-  process.env.REACTIVEFUSE_TEST_RESPONSE = "Bridge answer.";
+  const previous = process.env.RAF_TEST_RESPONSE;
+  process.env.RAF_TEST_RESPONSE = "Bridge answer.";
   const bridge = new Bridge({ stateRoot, mountRoot, pollMs: 20, useInstalledHelper: false });
   const running = bridge.run();
   try {
@@ -53,13 +53,13 @@ test("bridge routes a journal prompt to a Durable worker", { timeout: 15_000 }, 
   } finally {
     await bridge.stop();
     await running;
-    if (previous === undefined) delete process.env.REACTIVEFUSE_TEST_RESPONSE;
-    else process.env.REACTIVEFUSE_TEST_RESPONSE = previous;
+    if (previous === undefined) delete process.env.RAF_TEST_RESPONSE;
+    else process.env.RAF_TEST_RESPONSE = previous;
   }
 });
 
 test("bridge waits when the state root has no agents yet", async () => {
-  const root = await mkdtemp(join(tmpdir(), "reactivefuse-empty-bridge-"));
+  const root = await mkdtemp(join(tmpdir(), "raf-empty-bridge-"));
   const stateRoot = join(root, "state");
   const mountRoot = join(root, "mount");
   const bridge = new Bridge({ stateRoot, mountRoot, pollMs: 10, useInstalledHelper: false });
@@ -70,21 +70,21 @@ test("bridge waits when the state root has no agents yet", async () => {
 });
 
 test("bridge keeps running when a worker cannot start", async () => {
-  const root = await mkdtemp(join(tmpdir(), "reactivefuse-worker-failure-"));
+  const root = await mkdtemp(join(tmpdir(), "raf-worker-failure-"));
   const stateRoot = join(root, "state");
   const mountRoot = join(root, "mount");
   const agentId = "agent-1";
   const agentDir = join(mountRoot, "agents", agentId);
   await mkdir(join(agentDir, "work"), { recursive: true });
-  await mkdir(join(stateRoot, ".reactivefuse"), { recursive: true });
+  await mkdir(join(stateRoot, ".raf"), { recursive: true });
   await writeFile(
-    join(stateRoot, ".reactivefuse", "identities.json"),
+    join(stateRoot, ".raf", "identities.json"),
     JSON.stringify({
       records: [{ path: agentId, uid: 45000, gid: 45000, creatorUid: 501 }],
     }),
   );
   await writeFile(
-    join(stateRoot, ".reactivefuse", "events.jsonl"),
+    join(stateRoot, ".raf", "events.jsonl"),
     `${JSON.stringify({
       id: "prompt-1",
       kind: "prompt",
@@ -113,7 +113,7 @@ test("bridge keeps running when a worker cannot start", async () => {
 });
 
 test("bridge recovers a queued prompt that was already committed", { timeout: 15_000 }, async () => {
-  const root = await mkdtemp(join(tmpdir(), "reactivefuse-queued-"));
+  const root = await mkdtemp(join(tmpdir(), "raf-queued-"));
   const stateRoot = join(root, "state");
   const mountRoot = join(root, "mount");
   const agentId = "agent-1";
@@ -121,7 +121,7 @@ test("bridge recovers a queued prompt that was already committed", { timeout: 15
   const backingAgent = join(stateRoot, "agents", agentId);
   await mkdir(join(agentDir, "work"), { recursive: true });
   await mkdir(backingAgent, { recursive: true });
-  await mkdir(join(stateRoot, ".reactivefuse"), { recursive: true });
+  await mkdir(join(stateRoot, ".raf"), { recursive: true });
   await writeFile(
     join(agentDir, "config.json"),
     JSON.stringify({
@@ -136,7 +136,7 @@ test("bridge recovers a queued prompt that was already committed", { timeout: 15
     JSON.stringify({ status: "queued", reason: "prompt committed" }),
   );
   await writeFile(
-    join(stateRoot, ".reactivefuse", "identities.json"),
+    join(stateRoot, ".raf", "identities.json"),
     JSON.stringify({
       records: [{ path: agentId, uid: 45000, gid: 45000, creatorUid: 501 }],
     }),
@@ -152,14 +152,14 @@ test("bridge recovers a queued prompt that was already committed", { timeout: 15
     createdAt: new Date().toISOString(),
   };
   const journal = `${JSON.stringify(event)}\n`;
-  await writeFile(join(stateRoot, ".reactivefuse", "events.jsonl"), journal);
+  await writeFile(join(stateRoot, ".raf", "events.jsonl"), journal);
   await writeFile(
-    join(stateRoot, ".reactivefuse", "bridge-cursor.json"),
+    join(stateRoot, ".raf", "bridge-cursor.json"),
     JSON.stringify({ offset: Buffer.byteLength(journal) }),
   );
 
-  const previous = process.env.REACTIVEFUSE_TEST_RESPONSE;
-  process.env.REACTIVEFUSE_TEST_RESPONSE = "Recovered answer.";
+  const previous = process.env.RAF_TEST_RESPONSE;
+  process.env.RAF_TEST_RESPONSE = "Recovered answer.";
   const bridge = new Bridge({ stateRoot, mountRoot, pollMs: 10, useInstalledHelper: false });
   const running = bridge.run();
   try {
@@ -167,19 +167,19 @@ test("bridge recovers a queued prompt that was already committed", { timeout: 15
   } finally {
     await bridge.stop();
     await running;
-    if (previous === undefined) delete process.env.REACTIVEFUSE_TEST_RESPONSE;
-    else process.env.REACTIVEFUSE_TEST_RESPONSE = previous;
+    if (previous === undefined) delete process.env.RAF_TEST_RESPONSE;
+    else process.env.RAF_TEST_RESPONSE = previous;
   }
 });
 
 test("a steer event reactivates a done agent", { timeout: 15_000 }, async () => {
-  const root = await mkdtemp(join(tmpdir(), "reactivefuse-steer-"));
+  const root = await mkdtemp(join(tmpdir(), "raf-steer-"));
   const stateRoot = join(root, "state");
   const mountRoot = join(root, "mount");
   const agentId = "agent-1";
   const agentDir = join(mountRoot, "agents", agentId);
   await mkdir(join(agentDir, "work"), { recursive: true });
-  await mkdir(join(stateRoot, ".reactivefuse"), { recursive: true });
+  await mkdir(join(stateRoot, ".raf"), { recursive: true });
   await writeFile(
     join(agentDir, "config.json"),
     JSON.stringify({
@@ -190,12 +190,12 @@ test("a steer event reactivates a done agent", { timeout: 15_000 }, async () => 
     }),
   );
   await writeFile(
-    join(stateRoot, ".reactivefuse", "identities.json"),
+    join(stateRoot, ".raf", "identities.json"),
     JSON.stringify({
       records: [{ path: agentId, uid: 45000, gid: 45000, creatorUid: 501 }],
     }),
   );
-  const journal = join(stateRoot, ".reactivefuse", "events.jsonl");
+  const journal = join(stateRoot, ".raf", "events.jsonl");
   await writeFile(
     journal,
     `${JSON.stringify({
@@ -210,8 +210,8 @@ test("a steer event reactivates a done agent", { timeout: 15_000 }, async () => 
     })}\n`,
   );
 
-  const previous = process.env.REACTIVEFUSE_TEST_RESPONSE;
-  process.env.REACTIVEFUSE_TEST_RESPONSE = "First answer.||Steered answer.";
+  const previous = process.env.RAF_TEST_RESPONSE;
+  process.env.RAF_TEST_RESPONSE = "First answer.||Steered answer.";
   const bridge = new Bridge({ stateRoot, mountRoot, pollMs: 20, useInstalledHelper: false });
   const running = bridge.run();
   try {
@@ -234,8 +234,8 @@ test("a steer event reactivates a done agent", { timeout: 15_000 }, async () => 
   } finally {
     await bridge.stop();
     await running;
-    if (previous === undefined) delete process.env.REACTIVEFUSE_TEST_RESPONSE;
-    else process.env.REACTIVEFUSE_TEST_RESPONSE = previous;
+    if (previous === undefined) delete process.env.RAF_TEST_RESPONSE;
+    else process.env.RAF_TEST_RESPONSE = previous;
   }
 });
 

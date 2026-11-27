@@ -35,7 +35,7 @@ import { type InquiryValue, inquiryText, StateFiles } from "./state-files.ts";
 const context = BACKGROUND_CONTEXT;
 
 const Answer = defineSignal({
-  name: "reactivefuse.answer",
+  name: "raf.answer",
   version: 2,
   schema: unknown(),
 });
@@ -129,7 +129,7 @@ export class DurableAgent {
       parameters: obj({ question: str() }),
       replay: "safe",
       async execute({ question }, api, ctx) {
-        const inquiryId = await api.memo("reactivefuse.inquiry", randomUUID(), ctx);
+        const inquiryId = await api.memo("raf.inquiry", randomUUID(), ctx);
         const state = await api.readSignal(answer, inquiryId, ctx);
         if (state !== undefined && "value" in state) {
           return { output: [{ type: "text", text: answerText(state.value) }] };
@@ -160,11 +160,11 @@ export class DurableAgent {
     registry.install(CodingTools);
     registry.install(
       defineExtension({
-        name: "reactivefuse",
+        name: "raf",
         tools: [askUser],
         sections: [
           section(
-            "reactivefuse",
+            "raf",
             () =>
               `You are executing filesystem agent ${options.agentId}. Work only inside the provided working directory. ` +
               "Reading advertised system skill files outside it is allowed. " +

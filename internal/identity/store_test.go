@@ -74,7 +74,7 @@ func TestIdentityStorePersistsAllocations(t *testing.T) {
 
 func TestIdentityStoreReadsLegacyCreatorField(t *testing.T) {
 	root := t.TempDir()
-	directory := filepath.Join(root, ".reactivefuse")
+	directory := filepath.Join(root, ".raf")
 	if err := os.MkdirAll(directory, 0o755); err != nil {
 		t.Fatal(err)
 	}

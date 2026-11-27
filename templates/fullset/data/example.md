@@ -3,6 +3,6 @@
 This file is part of the fullset template.
 
 ```text
-name: reactivefuse-fullset
+name: raf-fullset
 kind: sample
 ```

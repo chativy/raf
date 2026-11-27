@@ -58,7 +58,7 @@ func TestCommitPromptValidatesReferencesAndQueuesAgent(t *testing.T) {
 		t.Fatalf("got %+v", record)
 	}
 
-	file, err := os.Open(filepath.Join(root, ".reactivefuse", "events.jsonl"))
+	file, err := os.Open(filepath.Join(root, ".raf", "events.jsonl"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -526,7 +526,7 @@ func TestStateCommandRunsInAgentDirectory(t *testing.T) {
 	}
 	script := filepath.Join(agentDir, "done-hook.sh")
 	content := `#!/bin/sh
-printf '%s\n' "$PWD|$REACTIVEFUSE_AGENT|$REACTIVEFUSE_STATE|$REACTIVEFUSE_PREVIOUS_STATE|$REACTIVEFUSE_REASON|$*" > hook-result
+printf '%s\n' "$PWD|$RAF_AGENT|$RAF_STATE|$RAF_PREVIOUS_STATE|$RAF_REASON|$*" > hook-result
 `
 	if err := os.WriteFile(script, []byte(content), 0o755); err != nil {
 		t.Fatal(err)

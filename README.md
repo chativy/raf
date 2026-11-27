@@ -21,11 +21,11 @@ Implemented:
 - `cancel` write-close virtual control for active agents
 - `.template` bootstrap and template-provided `config.json`
 - status records and live nested `by-status/` views
-- privileged `reactivefuse-exec` launcher for agent UIDs
+- privileged `raf-exec` launcher for agent UIDs
 - Pi Durable bridge with persistent cursors and per-agent workers
 - `response.jsonl`, `response.md`, `inquiry`, and `done` integration
 
-The bridge consumes `<state-root>/.reactivefuse/events.jsonl`; the Go daemon
+The bridge consumes `<state-root>/.raf/events.jsonl`; the Go daemon
 owns filesystem events and the TypeScript worker owns Durable sessions.
 
 ## Requirements
@@ -90,7 +90,7 @@ trigger. Without a template prompt, the agent waits for the user to write
 `prompt`.
 
 System skills are discovered from `~/.pi/skills` and paths listed in
-`REACTIVEFUSE_SYSTEM_SKILLS`. Agent skills are discovered from
+`RAF_SYSTEM_SKILLS`. Agent skills are discovered from
 `skills/**/SKILL.md` in the agent view. Their names, descriptions, source, and
 paths are added to the agent prompt, and the agent reads the matching
 `SKILL.md` with the `read` tool when the task fits.
@@ -138,8 +138,8 @@ with a direct write or atomic rename are picked up on the next agent view access
 | `skills` | `"all"`, `"agent-only"`, `"system-only"` | `"all"` | Selects system skills, agent skills, or both. |
 | `maxTurns` | Integer `>= 0` | `0` | Validated and retained for the future turn limit; the current worker does not forward it to Durable yet. |
 | `tools` | Unique non-empty strings | `["shell", "read", "image", "write"]` | Parsed and validated; the current worker installs the built-in coding tools. |
-| `model.provider` | `"openai"`, `"anthropic"` | `REACTIVEFUSE_MODEL_PROVIDER`, otherwise `"anthropic"` when `ANTHROPIC_MODEL` is set, else `"openai"` | Selects the installed provider. |
-| `model.modelId` | Non-empty string | `REACTIVEFUSE_MODEL_ID` or `ANTHROPIC_MODEL` | Required here or through the environment. |
+| `model.provider` | `"openai"`, `"anthropic"` | `RAF_MODEL_PROVIDER`, otherwise `"anthropic"` when `ANTHROPIC_MODEL` is set, else `"openai"` | Selects the installed provider. |
+| `model.modelId` | Non-empty string | `RAF_MODEL_ID` or `ANTHROPIC_MODEL` | Required here or through the environment. |
 | `model.thinkingLevel` | `"off"`, `"minimal"`, `"low"`, `"medium"`, `"high"`, `"xhigh"`, `"max"` | Omitted or generated as `"medium"` | Passed to Durable when present. |
 | `model.baseUrl` | URL string | `ANTHROPIC_BASE_URL` or Anthropic default | Overrides the Anthropic-compatible endpoint. |
 | `model.apiKey` | Non-empty string | Environment credentials | Explicit Anthropic API key. Takes precedence over ambient credentials. |
@@ -171,7 +171,7 @@ gateway expects Anthropic's `x-api-key` authentication. Resolution order is:
 
 ```text
 baseUrl:  model.baseUrl  -> ANTHROPIC_BASE_URL -> Anthropic default
-modelId:  model.modelId  -> REACTIVEFUSE_MODEL_ID -> ANTHROPIC_MODEL
+modelId:  model.modelId  -> RAF_MODEL_ID -> ANTHROPIC_MODEL
 auth:     model.authToken -> model.apiKey -> ambient credentials
 ```
 
@@ -182,13 +182,13 @@ Skill discovery uses both system and agent sources by default.
 | Source | Location |
 | --- | --- |
 | System | `~/.pi/skills` |
-| System | Each directory in `REACTIVEFUSE_SYSTEM_SKILLS` |
+| System | Each directory in `RAF_SYSTEM_SKILLS` |
 | Agent | `<agent>/skills` |
 
-`REACTIVEFUSE_SYSTEM_SKILLS` uses the platform path separator, which is `:` on macOS:
+`RAF_SYSTEM_SKILLS` uses the platform path separator, which is `:` on macOS:
 
 ```bash
-export REACTIVEFUSE_SYSTEM_SKILLS="$HOME/shared-skills:$HOME/team-skills"
+export RAF_SYSTEM_SKILLS="$HOME/shared-skills:$HOME/team-skills"
 ```
 
 Configured paths are added to the default `~/.pi/skills` path. Codex-specific
@@ -225,7 +225,7 @@ items are fixed arguments. No shell parsing is performed.
 Status transitions can run commands configured in `stateCommands`. Commands
 run with the agent directory as cwd and receive `--agent`, `--state`,
 `--previous-state`, `--reason`, and `--agent-dir`, plus equivalent
-`REACTIVEFUSE_*` environment variables.
+`RAF_*` environment variables.
 
 ```json
 {
@@ -273,7 +273,7 @@ The allocated owner is recorded in `status.json`:
 
 The installed helper is root-owned and setuid. It accepts only a state root,
 mount root, agent path, Node executable, and worker script. It reads the agent UID
-from `.reactivefuse/identities.json` and drops privileges before starting the
+from `.raf/identities.json` and drops privileges before starting the
 worker.
 
 ```bash
@@ -339,7 +339,7 @@ writing an empty cancel file uses `user canceled` as the reason.
 
 The bridge tails committed events and starts one persistent worker per agent.
 Workers use JSONL Durable storage under
-`<state-root>/.reactivefuse/sessions/`.
+`<state-root>/.raf/sessions/`.
 
 Supported provider names are currently `openai` and `anthropic`. The Anthropic
 provider also accepts an Anthropic-compatible gateway:
@@ -371,7 +371,7 @@ agent view outside the waiting state; inquiry history remains in `response.jsonl
 Use `response.md` for the current answer and `response.jsonl` when earlier
 answers, tool calls, inquiries, or errors are needed.
 
-When `/usr/local/libexec/reactivefuse-exec` exists, the bridge uses it
+When `/usr/local/libexec/raf-exec` exists, the bridge uses it
 automatically. Without the helper, workers run under the bridge process UID for
 development.
 For split debugging, `npm run bridge -- --state-root ./.reactivestate --mount-root ./mount`
@@ -382,7 +382,7 @@ starts only the bridge.
 ```bash
 ls mount/agents/agent-001
 ls -la mount/by-status/queued/agent-001
-tail -n 1 .reactivestate/.reactivefuse/events.jsonl
+tail -n 1 .reactivestate/.raf/events.jsonl
 ```
 
 Run unit tests with:
@@ -391,4 +391,4 @@ Run unit tests with:
 go test ./...
 ```
 
-Set `REACTIVEFUSE_DEBUG=1` before `mount` to log FUSE requests.
+Set `RAF_DEBUG=1` before `mount` to log FUSE requests.

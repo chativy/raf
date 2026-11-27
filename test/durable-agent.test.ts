@@ -9,17 +9,17 @@ import { DurableAgent } from "../src/durable-agent.ts";
 import { sessionDir } from "../src/paths.ts";
 
 test("a prompt runs through Durable and writes response, done, and status", async () => {
-  const root = await mkdtemp(join(tmpdir(), "reactivefuse-durable-"));
+  const root = await mkdtemp(join(tmpdir(), "raf-durable-"));
   const stateRoot = join(root, "state");
   const mountRoot = join(root, "mount");
   const agentId = "actual/child";
   const agentDir = join(mountRoot, "agents", "actual", "agents", "child");
   await mkdir(join(agentDir, "work"), { recursive: true });
   await mkdir(sessionDir(stateRoot, agentId), { recursive: true });
-  await mkdir(join(stateRoot, ".reactivefuse"), { recursive: true });
+  await mkdir(join(stateRoot, ".raf"), { recursive: true });
   await writeFile(
     join(agentDir, "done-hook.sh"),
-    `#!/bin/sh\nprintf '%s\\n' "$PWD|$REACTIVEFUSE_AGENT|$REACTIVEFUSE_STATE|$REACTIVEFUSE_PREVIOUS_STATE|$REACTIVEFUSE_REASON|$*" > hook-result\n`,
+    `#!/bin/sh\nprintf '%s\\n' "$PWD|$RAF_AGENT|$RAF_STATE|$RAF_PREVIOUS_STATE|$RAF_REASON|$*" > hook-result\n`,
     { mode: 0o755 },
   );
 
@@ -86,7 +86,7 @@ test("a prompt runs through Durable and writes response, done, and status", asyn
 });
 
 test("tool calls are recorded with arguments and output", { timeout: 15_000 }, async () => {
-  const root = await mkdtemp(join(tmpdir(), "reactivefuse-tools-"));
+  const root = await mkdtemp(join(tmpdir(), "raf-tools-"));
   const stateRoot = join(root, "state");
   const mountRoot = join(root, "mount");
   const agentId = "agent-1";
@@ -139,7 +139,7 @@ test("tool calls are recorded with arguments and output", { timeout: 15_000 }, a
 });
 
 test("an inquiry answer wakes the parked Durable tool", async () => {
-  const root = await mkdtemp(join(tmpdir(), "reactivefuse-inquiry-"));
+  const root = await mkdtemp(join(tmpdir(), "raf-inquiry-"));
   const stateRoot = join(root, "state");
   const mountRoot = join(root, "mount");
   const agentId = "agent-1";
@@ -204,7 +204,7 @@ test("an inquiry answer wakes the parked Durable tool", async () => {
 });
 
 test("a JSON inquiry answer reaches the tool as structured JSON", async () => {
-  const root = await mkdtemp(join(tmpdir(), "reactivefuse-inquiry-json-"));
+  const root = await mkdtemp(join(tmpdir(), "raf-inquiry-json-"));
   const stateRoot = join(root, "state");
   const mountRoot = join(root, "mount");
   const agentId = "agent-1";

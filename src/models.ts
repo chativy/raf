@@ -13,12 +13,12 @@ export function resolveModelConfig(config: AgentConfig): {
 } {
   const provider =
     config.model?.provider ??
-    process.env.REACTIVEFUSE_MODEL_PROVIDER ??
+    process.env.RAF_MODEL_PROVIDER ??
     (process.env.ANTHROPIC_MODEL === undefined ? "openai" : "anthropic");
   const modelId =
-    config.model?.modelId ?? process.env.REACTIVEFUSE_MODEL_ID ?? process.env.ANTHROPIC_MODEL;
+    config.model?.modelId ?? process.env.RAF_MODEL_ID ?? process.env.ANTHROPIC_MODEL;
   if (modelId === undefined || modelId === "") {
-    throw new Error("config.model, REACTIVEFUSE_MODEL_ID, or ANTHROPIC_MODEL is required");
+    throw new Error("config.model, RAF_MODEL_ID, or ANTHROPIC_MODEL is required");
   }
   const apiKey = config.model?.apiKey;
   const authToken = config.model?.authToken;

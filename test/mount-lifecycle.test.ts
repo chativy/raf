@@ -55,6 +55,22 @@ test("cleanup force-unmounts a remaining mountpoint", async () => {
   assert.deepEqual(dependencies.commands, [
     ["/sbin/mount", []],
     ["/usr/sbin/diskutil", ["unmount", "force", "/mount/root"]],
+    ["/sbin/mount", []],
+  ]);
+});
+
+test("cleanup falls back to umount when diskutil cannot remove an FSKit mount", async () => {
+  const dependencies = fakeDependencies({
+    mountOutput: mounted("/mount/root"),
+    statFails: false,
+    diskutilFails: true,
+  });
+  await cleanupMountpoint("/mount/root", dependencies);
+  assert.deepEqual(dependencies.commands, [
+    ["/sbin/mount", []],
+    ["/usr/sbin/diskutil", ["unmount", "force", "/mount/root"]],
+    ["/sbin/umount", ["-f", "/mount/root"]],
+    ["/sbin/mount", []],
   ]);
 });
 
@@ -62,6 +78,7 @@ type FakeOptions = {
   readonly mountOutput: string;
   readonly statFails: boolean;
   readonly mkdirErrors?: readonly Error[];
+  readonly diskutilFails?: boolean;
 };
 
 type FakeDependencies = MountLifecycleDependencies & {
@@ -73,6 +90,7 @@ function fakeDependencies(options: FakeOptions): FakeDependencies {
   const commands: Array<readonly [string, readonly string[]]> = [];
   const mkdirErrors = [...(options.mkdirErrors ?? [])];
   let makeDirectoryCalls = 0;
+  let mountedState = options.mountOutput;
   const dependencies: FakeDependencies = {
     commands,
     get makeDirectoryCalls() {
@@ -80,7 +98,13 @@ function fakeDependencies(options: FakeOptions): FakeDependencies {
     },
     run: async (command, args) => {
       commands.push([command, args]);
-      if (command === "/sbin/mount") return { stdout: options.mountOutput, stderr: "" };
+      if (command === "/sbin/mount") return { stdout: mountedState, stderr: "" };
+      if (command === "/usr/sbin/diskutil" && options.diskutilFails === true) {
+        throw new Error("diskutil unmount failed");
+      }
+      if (command === "/usr/sbin/diskutil" || command === "/sbin/umount") {
+        mountedState = "";
+      }
       return { stdout: "", stderr: "" };
     },
     pathStat: async () => {

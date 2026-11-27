@@ -16,24 +16,24 @@ import (
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
-		fmt.Fprintln(os.Stderr, "reactivefused:", err)
+		fmt.Fprintln(os.Stderr, "rafd:", err)
 		os.Exit(1)
 	}
 }
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: reactivefused <prepare|mount> ...")
+		return fmt.Errorf("usage: rafd <prepare|mount> ...")
 	}
 	switch args[0] {
 	case "prepare":
 		if len(args) != 3 {
-			return fmt.Errorf("usage: reactivefused prepare <root> <agent-id>")
+			return fmt.Errorf("usage: rafd prepare <root> <agent-id>")
 		}
 		return prepare(args[1], args[2])
 	case "mount":
 		if len(args) != 3 {
-			return fmt.Errorf("usage: reactivefused mount <state-root> <mount-point>")
+			return fmt.Errorf("usage: rafd mount <state-root> <mount-point>")
 		}
 		return mount(args[1], args[2])
 	default:

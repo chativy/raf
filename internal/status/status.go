@@ -42,6 +42,9 @@ func Parse(value string) (Status, error) {
 }
 
 func EnsureAgentsRoot(root string) error {
+	if err := migrateRuntimeDir(root); err != nil {
+		return err
+	}
 	legacy := filepath.Join(root, "jobs")
 	current := filepath.Join(root, "agents")
 	if _, err := os.Stat(current); os.IsNotExist(err) {
@@ -61,13 +64,33 @@ func EnsureAgentsRoot(root string) error {
 	if err := migrateNestedAgents(current); err != nil {
 		return err
 	}
-	sessions := filepath.Join(root, ".reactivefuse", "sessions")
+	sessions := filepath.Join(root, ".raf", "sessions")
 	if _, err := os.Stat(sessions); err == nil {
 		if err := migrateNestedAgents(sessions); err != nil {
 			return err
 		}
 	} else if !os.IsNotExist(err) {
 		return fmt.Errorf("stat sessions directory: %w", err)
+	}
+	return nil
+}
+
+func migrateRuntimeDir(root string) error {
+	legacy := filepath.Join(root, ".reactivefuse")
+	current := filepath.Join(root, ".raf")
+	if _, err := os.Stat(current); os.IsNotExist(err) {
+		if _, legacyErr := os.Stat(legacy); legacyErr == nil {
+			if err := os.Rename(legacy, current); err != nil {
+				return fmt.Errorf("migrate runtime directory: %w", err)
+			}
+		} else if !os.IsNotExist(legacyErr) {
+			return fmt.Errorf("stat legacy runtime directory: %w", legacyErr)
+		}
+	} else if err != nil {
+		return fmt.Errorf("stat runtime directory: %w", err)
+	}
+	if err := os.MkdirAll(current, 0o700); err != nil {
+		return fmt.Errorf("create runtime directory: %w", err)
 	}
 	return nil
 }

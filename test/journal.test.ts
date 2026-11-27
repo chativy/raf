@@ -6,7 +6,7 @@ import test from "node:test";
 import { JournalTail } from "../src/journal.ts";
 
 test("journal reads complete lines and commits its cursor explicitly", async () => {
-  const root = await mkdtemp(join(tmpdir(), "reactivefuse-journal-"));
+  const root = await mkdtemp(join(tmpdir(), "raf-journal-"));
   const journal = join(root, "events.jsonl");
   const tail = new JournalTail(journal, join(root, "cursor.json"));
   const event = {

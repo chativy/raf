@@ -56,7 +56,7 @@ func TestSteerHandleCommitsOnCloseAndReadsEmpty(t *testing.T) {
 		t.Fatal(errno)
 	}
 
-	file, err := os.Open(filepath.Join(root, ".reactivefuse", "events.jsonl"))
+	file, err := os.Open(filepath.Join(root, ".raf", "events.jsonl"))
 	if err != nil {
 		t.Fatal(err)
 	}

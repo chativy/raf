@@ -42,11 +42,11 @@ export async function runStateCommand(options: StateCommandOptions): Promise<voi
       cwd: options.agentDir,
       env: {
         ...process.env,
-        REACTIVEFUSE_AGENT: options.agentId,
-        REACTIVEFUSE_STATE: options.status,
-        REACTIVEFUSE_PREVIOUS_STATE: options.previous ?? "",
-        REACTIVEFUSE_REASON: options.reason,
-        REACTIVEFUSE_AGENT_DIR: options.agentDir,
+        RAF_AGENT: options.agentId,
+        RAF_STATE: options.status,
+        RAF_PREVIOUS_STATE: options.previous ?? "",
+        RAF_REASON: options.reason,
+        RAF_AGENT_DIR: options.agentDir,
       },
       stdio: "inherit",
     });
