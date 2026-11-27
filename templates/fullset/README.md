@@ -1,6 +1,6 @@
 # Fullset Agent Template
 
-This directory is a complete ReactiveFuse agent template.
+This directory is a complete RAF agent template.
 
 Use it from a new agent:
 

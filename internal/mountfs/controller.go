@@ -382,7 +382,7 @@ func (c *controller) runtimeExclusions(lower string) ([]string, error) {
 	}
 	templatesRoot := filepath.Join(stateRoot, "templates")
 	if pathContains(stateRoot, lower) && !pathContains(templatesRoot, lower) {
-		return nil, fmt.Errorf("template %s is inside ReactiveFuse runtime path %s", lower, stateRoot)
+		return nil, fmt.Errorf("template %s is inside RAF runtime path %s", lower, stateRoot)
 	}
 	if c.mountRoot != "" {
 		absoluteMount, err := filepath.Abs(c.mountRoot)
@@ -390,7 +390,7 @@ func (c *controller) runtimeExclusions(lower string) ([]string, error) {
 			return nil, err
 		}
 		if pathContains(absoluteMount, lower) {
-			return nil, fmt.Errorf("template %s is inside ReactiveFuse runtime path %s", lower, absoluteMount)
+			return nil, fmt.Errorf("template %s is inside RAF runtime path %s", lower, absoluteMount)
 		}
 	}
 	roots := []string{stateRoot}

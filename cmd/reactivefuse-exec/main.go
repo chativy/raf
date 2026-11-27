@@ -1,4 +1,4 @@
-// reactivefuse-exec starts a trusted ReactiveFuse worker as an allocated agent identity.
+// reactivefuse-exec starts a trusted RAF worker as an allocated agent identity.
 package main
 
 import (
@@ -39,8 +39,8 @@ func main() {
 
 func run(args []string) error {
 	flags := flag.NewFlagSet("reactivefuse-exec", flag.ContinueOnError)
-	stateRoot := flags.String("state-root", "", "ReactiveFuse state root")
-	mountRoot := flags.String("mount-root", "", "ReactiveFuse mount root")
+	stateRoot := flags.String("state-root", "", "RAF state root")
+	mountRoot := flags.String("mount-root", "", "RAF mount root")
 	agentPath := flags.String("agent", "", "canonical agent path")
 	nodePath := flags.String("node", "", "Node.js executable")
 	workerPath := flags.String("worker", "", "worker script")

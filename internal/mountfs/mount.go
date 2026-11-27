@@ -1,4 +1,4 @@
-// Package mountfs implements the ReactiveFuse macFUSE namespace.
+// Package mountfs implements the RAF macFUSE namespace.
 package mountfs
 
 import (

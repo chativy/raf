@@ -9,7 +9,7 @@ import { cleanupMountpoint, prepareMountpoint } from "./mount-lifecycle.ts";
 
 if (process.geteuid?.() === 0) {
   throw new Error(
-    "Do not run ReactiveFuse with sudo. Install the worker helper once with `sudo npm run install-helper`, then run `npm run up` as your normal user.",
+    "Do not run RAF with sudo. Install the worker helper once with `sudo npm run install-helper`, then run `npm run up` as your normal user.",
   );
 }
 

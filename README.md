@@ -1,6 +1,6 @@
-# ReactiveFuse
+# Reactive Agent Filesystem (RAF)
 
-ReactiveFuse exposes Pi Durable agents through a macFUSE filesystem. An agent
+Reactive Agent Filesystem (RAF) exposes Pi Durable agents through a macFUSE filesystem. An agent
 directory under `agents/` merges a read-only lower directory with an agent-local
 upper directory.
 
@@ -95,7 +95,7 @@ System skills are discovered from `~/.pi/skills` and paths listed in
 paths are added to the agent prompt, and the agent reads the matching
 `SKILL.md` with the `read` tool when the task fits.
 
-Runtime paths belonging to ReactiveFuse state and the mount point are
+Runtime paths belonging to RAF state and the mount point are
 automatically excluded from the merged agent view when they are below the
 template.
 

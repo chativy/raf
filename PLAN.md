@@ -1,10 +1,10 @@
-# ReactiveFuse Plan
+# Reactive Agent Filesystem Plan (RAF)
 
 Status: filesystem, nested identities, and Pi Durable bridge core implemented
 
 ## Product
 
-ReactiveFuse exposes a filesystem-driven agent interface backed by Pi Durable.
+RAF exposes a filesystem-driven agent interface backed by Pi Durable.
 A user prepares an agent directory, writes a prompt, watches response files, steers
 the running agent, and answers inquiries using filesystem operations.
 

@@ -1,4 +1,4 @@
-// CLI entry point for the ReactiveFuse Pi Durable bridge.
+// CLI entry point for the RAF Pi Durable bridge.
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { Bridge } from "./bridge.ts";

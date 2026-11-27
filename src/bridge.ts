@@ -205,7 +205,7 @@ export class Bridge {
         if (!isAlreadyExists(error)) throw error;
         const pid = Number((await readFile(this.#lockPath, "utf8")).trim());
         if (Number.isSafeInteger(pid) && processExists(pid)) {
-          throw new Error(`Another ReactiveFuse bridge is running as pid ${pid}`);
+          throw new Error(`Another RAF bridge is running as pid ${pid}`);
         }
         await unlink(this.#lockPath).catch(() => {});
       }
