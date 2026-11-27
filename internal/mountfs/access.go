@@ -32,6 +32,14 @@ func (c *controller) canTraverse(ctx context.Context, agentPath string) bool {
 }
 
 func (c *controller) canSteer(ctx context.Context, agentPath string) bool {
+	return c.canControl(ctx, agentPath)
+}
+
+func (c *controller) canCancel(ctx context.Context, agentPath string) bool {
+	return c.canControl(ctx, agentPath)
+}
+
+func (c *controller) canControl(ctx context.Context, agentPath string) bool {
 	callerUID := c.callerUID(ctx)
 	if c.identities.IsAdmin(callerUID) {
 		return true
@@ -68,6 +76,14 @@ func writeOpen(flags uint32) bool {
 func (c *controller) inquiryVisible(agentDir string) bool {
 	record, err := status.Read(agentDir)
 	return err == nil && record.Status == status.Waiting && strings.HasPrefix(record.Reason, "inquiry ")
+}
+
+func (c *controller) cancelVisible(agentDir string) bool {
+	record, err := status.Read(agentDir)
+	if err != nil {
+		return false
+	}
+	return record.Status == status.Queued || record.Status == status.Running || record.Status == status.Waiting
 }
 
 func withoutOwnerChanges(input *fuse.SetAttrIn) *fuse.SetAttrIn {

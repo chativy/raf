@@ -1,7 +1,7 @@
 // Shared JSON-lines protocol between the bridge daemon and one agent worker.
 export type JournalEvent = {
   readonly id: string;
-  readonly kind: "prompt" | "steer" | "answer";
+  readonly kind: "prompt" | "steer" | "answer" | "cancel";
   readonly agentId: string;
   readonly creatorUid: number;
   readonly principalUid: number;
@@ -14,6 +14,7 @@ export type JournalEvent = {
 export type WorkerCommand =
   | { readonly type: "prompt"; readonly event: JournalEvent }
   | { readonly type: "steer"; readonly event: JournalEvent }
+  | { readonly type: "cancel" }
   | { readonly type: "stop" };
 
 export type WorkerMessage =

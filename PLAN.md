@@ -26,6 +26,7 @@ mount/
 │       ├── config.json
 │       ├── prompt
 │       ├── steer
+│       ├── cancel
 │       ├── response.jsonl
 │       ├── response.md
 │       ├── inquiry
@@ -189,6 +190,13 @@ the same conversation.
 FSKit can briefly cache write bytes and size until the inode invalidation from
 close reaches the kernel. The daemon issues content and entry invalidation on
 flush; after that, `stat` reports zero and reads return EOF.
+
+### cancel
+
+`cancel` is visible only for `queued`, `running`, or `waiting`. A non-empty
+write-close supplies the cancellation reason; an empty write uses `user
+canceled`. The daemon records `status=canceled`, appends a cancel event, and
+the bridge aborts the active Durable conversation before stopping its worker.
 
 ### inquiry answers
 

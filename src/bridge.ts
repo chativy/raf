@@ -61,6 +61,10 @@ export class Bridge {
   }
 
   async #handle(event: JournalEvent): Promise<void> {
+    if (event.kind === "cancel") {
+      await this.#workers.get(event.agentId)?.cancel();
+      return;
+    }
     if (event.kind !== "prompt" && event.kind !== "steer") return;
     try {
       const existing = this.#workers.get(event.agentId);
@@ -308,10 +312,18 @@ class AgentWorker {
   }
 
   async stop(): Promise<void> {
+    await this.#terminate({ type: "stop" });
+  }
+
+  async cancel(): Promise<void> {
+    await this.#terminate({ type: "cancel" });
+  }
+
+  async #terminate(command: WorkerCommand): Promise<void> {
     if (!this.alive) return;
     this.#stopped = true;
     if (this.#process.stdin.writable) {
-      this.#process.stdin.write(`${JSON.stringify({ type: "stop" })}\n`);
+      this.#process.stdin.write(`${JSON.stringify(command)}\n`);
     }
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {

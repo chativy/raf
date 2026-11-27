@@ -218,6 +218,27 @@ func TestInquiryVisibleOnlyWhileWaiting(t *testing.T) {
 	}
 }
 
+func TestCancelVisibleOnlyWhileActive(t *testing.T) {
+	agentDir := t.TempDir()
+	control := &controller{}
+	for _, value := range []status.Status{status.Setup, status.Done, status.Failed, status.Canceled} {
+		if err := status.Write(agentDir, value, "test"); err != nil {
+			t.Fatal(err)
+		}
+		if control.cancelVisible(agentDir) {
+			t.Fatalf("cancel is visible for %s", value)
+		}
+	}
+	for _, value := range []status.Status{status.Queued, status.Running, status.Waiting} {
+		if err := status.Write(agentDir, value, "test"); err != nil {
+			t.Fatal(err)
+		}
+		if !control.cancelVisible(agentDir) {
+			t.Fatalf("cancel is hidden for %s", value)
+		}
+	}
+}
+
 func TestConfigChangeRefreshesCachedOverlay(t *testing.T) {
 	root := t.TempDir()
 	agentPath := "agent-1"

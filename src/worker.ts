@@ -54,6 +54,7 @@ const agent = await DurableAgent.open({
 agent.startLiveUpdates();
 
 const pending = new Set<Promise<void>>();
+let stopping = false;
 const input = createInterface({ input: process.stdin, crlfDelay: Number.POSITIVE_INFINITY });
 send({ type: "ready", agentId });
 
@@ -67,6 +68,10 @@ input.on("line", (line) => {
   }
   if (command.type === "stop") {
     void shutdown();
+    return;
+  }
+  if (command.type === "cancel") {
+    void shutdown(true);
     return;
   }
   const operation = agent
@@ -90,8 +95,11 @@ input.on("line", (line) => {
 process.once("SIGTERM", () => void shutdown());
 process.once("SIGINT", () => void shutdown());
 
-async function shutdown(): Promise<void> {
+async function shutdown(cancel = false): Promise<void> {
+  if (stopping) return;
+  stopping = true;
   input.close();
+  if (cancel) await agent.cancel();
   await Promise.allSettled(pending);
   await agent.close();
   send({ type: "stopped" });

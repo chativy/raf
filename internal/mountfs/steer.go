@@ -1,4 +1,4 @@
-// Steer files accept write-close messages while exposing no readable contents.
+// Write-close control files accept messages while exposing no readable contents.
 package mountfs
 
 import (
@@ -14,18 +14,22 @@ import (
 type steerNode struct {
 	fs.Inode
 	agentPath string
+	agentDir  string
+	kind      controlMessageKind
 	control   *controller
 }
 
+type controlMessageKind string
+
 func (n *steerNode) Access(ctx context.Context, mask uint32) syscall.Errno {
-	if n.control.canSteer(ctx, n.agentPath) {
+	if n.allowed(ctx) {
 		return 0
 	}
 	return accessDenied()
 }
 
 func (n *steerNode) Getattr(ctx context.Context, handle fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
-	if !n.control.canSteer(ctx, n.agentPath) {
+	if !n.allowed(ctx) {
 		return accessDenied()
 	}
 	out.Attr.Mode = fuse.S_IFREG | 0o600
@@ -35,13 +39,15 @@ func (n *steerNode) Getattr(ctx context.Context, handle fs.FileHandle, out *fuse
 }
 
 func (n *steerNode) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint32, syscall.Errno) {
-	if !n.control.canSteer(ctx, n.agentPath) {
+	if !n.allowed(ctx) {
 		return nil, 0, accessDenied()
 	}
 	access := flags & syscall.O_ACCMODE
 	return &steerHandle{
 		node:      n,
 		agentPath: n.agentPath,
+		agentDir:  n.agentDir,
+		kind:      n.kind,
 		control:   n.control,
 		callerUID: n.control.callerUID(ctx),
 		writable:  access == syscall.O_WRONLY || access == syscall.O_RDWR,
@@ -56,6 +62,8 @@ type steerHandle struct {
 	mu        sync.Mutex
 	node      *steerNode
 	agentPath string
+	agentDir  string
+	kind      controlMessageKind
 	control   *controller
 	callerUID uint32
 	writable  bool
@@ -102,7 +110,9 @@ func (h *steerHandle) Flush(ctx context.Context) syscall.Errno {
 	}
 	text := strings.TrimSpace(string(h.buffer))
 	h.buffer = nil
-	if text != "" {
+	if h.kind == "cancel" {
+		h.commitErr = h.control.commitCancel(h.agentPath, h.agentDir, text, h.callerUID)
+	} else if text != "" {
 		h.commitErr = h.control.commitSteer(h.agentPath, text)
 	}
 	if h.node != nil {
@@ -116,6 +126,13 @@ func (h *steerHandle) Flush(ctx context.Context) syscall.Errno {
 		}
 	}
 	return fs.ToErrno(h.commitErr)
+}
+
+func (n *steerNode) allowed(ctx context.Context) bool {
+	if n.kind == "cancel" {
+		return n.control.canCancel(ctx, n.agentPath)
+	}
+	return n.control.canSteer(ctx, n.agentPath)
 }
 
 func (h *steerHandle) Fsync(ctx context.Context, flags uint32) syscall.Errno {

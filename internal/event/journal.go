@@ -18,6 +18,7 @@ const (
 	Prompt Kind = "prompt"
 	Steer  Kind = "steer"
 	Answer Kind = "answer"
+	Cancel Kind = "cancel"
 )
 
 type Event struct {

@@ -11,6 +11,7 @@ const (
 	TemplateFileName      = ".template"
 	PromptFileName        = "prompt"
 	SteerFileName         = "steer"
+	CancelFileName        = "cancel"
 	ResponseFileName      = "response.jsonl"
 	FinalResponseFileName = "response.md"
 	StatusFileName        = "status.json"

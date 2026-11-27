@@ -85,7 +85,10 @@ function parseEvent(line: string): JournalEvent {
   const agentId = value.agentId ?? value.jobId;
   if (
     typeof value.id !== "string" ||
-    (value.kind !== "prompt" && value.kind !== "steer" && value.kind !== "answer") ||
+    (value.kind !== "prompt" &&
+      value.kind !== "steer" &&
+      value.kind !== "answer" &&
+      value.kind !== "cancel") ||
     typeof agentId !== "string" ||
     typeof value.creatorUid !== "number" ||
     typeof value.principalUid !== "number" ||

@@ -18,6 +18,7 @@ Implemented:
 - merged lower/upper agent-root overlay with copy-up and whiteouts
 - `prompt` write-close trigger and durable event journal
 - `steer` write-close virtual message file
+- `cancel` write-close virtual control for active agents
 - `.template` bootstrap and template-provided `config.json`
 - status records and live nested `by-status/` views
 - privileged `reactivefuse-exec` launcher for agent UIDs
@@ -296,6 +297,9 @@ against the caller UID by the daemon.
 - `steer` is a virtual regular file. Write and close one message at a time. A
   steer on a `done` agent removes `done`, changes status to `running`, and starts
   a new Durable run. Its backing remains empty and read returns EOF.
+- `cancel` is visible only while status is `queued`, `running`, or `waiting`.
+  Write and close a reason, or write an empty file, to move the agent to
+  `canceled` and abort its active Durable run. Reads return EOF.
 - `status.json` includes status, owner identity, and creator identity.
 - `config.json` edits via direct write or atomic rename are detected by
   mtime/size; the next agent-root access rebuilds the cached overlay once.
@@ -306,6 +310,12 @@ against the caller UID by the daemon.
 FSKit may briefly cache the last write size or bytes immediately after close;
 the inode content is invalidated asynchronously, after which `stat` is zero and
 `cat steer` emits nothing.
+
+To cancel an active agent:
+
+```bash
+printf '%s\n' 'stop requested' > mount/agents/agent-001/cancel
+```
 
 ## Bridge
 

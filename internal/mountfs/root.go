@@ -60,7 +60,19 @@ func newRoot(stateRoot string, agents fs.InodeEmbedder, control *controller) *ro
 			agentDir := agent.StoragePath(filepath.Join(stateRoot, "agents"), childAgentPath)
 			switch name {
 			case agent.SteerFileName:
-				return &steerNode{agentPath: childAgentPath, control: control}
+				return &steerNode{
+					agentPath: childAgentPath,
+					agentDir:  agentDir,
+					kind:      "steer",
+					control:   control,
+				}
+			case agent.CancelFileName:
+				return &steerNode{
+					agentPath: childAgentPath,
+					agentDir:  agentDir,
+					kind:      "cancel",
+					control:   control,
+				}
 			case agent.PromptFileName:
 				return &promptNode{
 					agentPath: childAgentPath,

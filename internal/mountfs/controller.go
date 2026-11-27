@@ -162,6 +162,36 @@ func (c *controller) commitSteer(agentPath, text string) error {
 	return c.journal.Append(event.Steer, agentPath, text, record.CreatorUID, record.UID, record.GID)
 }
 
+func (c *controller) commitCancel(agentPath, agentDir, reason string, callerUID uint32) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	record, exists := c.identities.Record(agentPath)
+	if !exists || (!c.identities.IsAdmin(callerUID) && record.UID != callerUID) {
+		return fmt.Errorf("identity %d cannot cancel agent %q", callerUID, agentPath)
+	}
+	current, err := status.Read(agentDir)
+	if err != nil {
+		return err
+	}
+	switch current.Status {
+	case status.Canceled:
+		return nil
+	case status.Done, status.Failed:
+		return fmt.Errorf("agent %q is already terminal", agentPath)
+	}
+	value := strings.TrimSpace(reason)
+	if value == "" {
+		value = "user canceled"
+	}
+	if err := os.Remove(filepath.Join(agentDir, agent.DoneFileName)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove done file: %w", err)
+	}
+	if err := c.writeStatus(agentPath, agentDir, status.Canceled, value); err != nil {
+		return err
+	}
+	return c.journal.Append(event.Cancel, agentPath, value, record.CreatorUID, record.UID, record.GID)
+}
+
 func (c *controller) callerUID(ctx context.Context) uint32 {
 	caller, ok := fuse.FromContext(ctx)
 	if !ok {

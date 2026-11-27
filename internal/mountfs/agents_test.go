@@ -456,6 +456,65 @@ func TestTemplatePromptRunsAfterBootstrapClose(t *testing.T) {
 	}
 }
 
+func TestCancelControlMovesAgentToCanceled(t *testing.T) {
+	root := t.TempDir()
+	agentPath := "agent-1"
+	agentDir := filepath.Join(root, "agents", agentPath)
+	if err := os.MkdirAll(agentDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := status.Write(agentDir, status.Running, "working"); err != nil {
+		t.Fatal(err)
+	}
+	identities, err := identity.Open(root, 501)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := identities.Ensure(agentPath, 501); err != nil {
+		t.Fatal(err)
+	}
+	journal, err := event.OpenJournal(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer journal.Close()
+	control := &controller{
+		journal:    journal,
+		identities: identities,
+		adminUID:   501,
+		agentsRoot: filepath.Join(root, "agents"),
+	}
+	node := &steerNode{
+		agentPath: agentPath,
+		agentDir:  agentDir,
+		kind:      "cancel",
+		control:   control,
+	}
+	handle, _, errno := node.Open(context.Background(), uint32(os.O_WRONLY))
+	if errno != 0 {
+		t.Fatal(errno)
+	}
+	cancelHandle, ok := handle.(*steerHandle)
+	if !ok {
+		t.Fatalf("handle type = %T", handle)
+	}
+	reason := "stop requested"
+	if written, errno := cancelHandle.Write(context.Background(), []byte(reason), 0); errno != 0 || written != uint32(len(reason)) {
+		t.Fatalf("write = %d, %v", written, errno)
+	}
+	cancelHandle.node = nil
+	if errno := cancelHandle.Release(context.Background()); errno != 0 {
+		t.Fatal(errno)
+	}
+	record, err := status.Read(agentDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.Status != status.Canceled || record.Reason != reason {
+		t.Fatalf("status = %+v", record)
+	}
+}
+
 func TestInvalidTemplateStillListsRecoveryControls(t *testing.T) {
 	root := t.TempDir()
 	agentDir := filepath.Join(root, "agents", "agent-1")

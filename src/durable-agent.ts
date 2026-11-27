@@ -465,6 +465,10 @@ export class DurableAgent {
     await this.#harness.close(context);
   }
 
+  async cancel(): Promise<void> {
+    await this.#root.abort(context);
+  }
+
   async #deliverAnswers(): Promise<void> {
     const pending = this.#inquiryState.pending;
     if (this.#closed || pending === undefined) return;
