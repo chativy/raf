@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "mode": "interactive",
+  "model": {
+    "provider": "anthropic",
+    "modelId": "claude-sonnet-4-5",
+    "thinkingLevel": "medium"
+  },
+  "tools": ["shell", "read", "image", "write"],
+  "skills": "job-only",
+  "overlay": true,
+  "maxTurns": 50,
+  "stateCommands": {
+    "setup": ["./hooks/record-state.sh"],
+    "queued": ["./hooks/record-state.sh"],
+    "running": ["./hooks/record-state.sh"],
+    "waiting": ["./hooks/record-state.sh"],
+    "done": ["./hooks/record-state.sh"],
+    "failed": ["./hooks/record-state.sh"],
+    "canceled": ["./hooks/record-state.sh"]
+  }
+}

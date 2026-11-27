@@ -1,0 +1,77 @@
+package mountfs
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/chativy/raf/internal/event"
+	"github.com/chativy/raf/internal/identity"
+	"github.com/chativy/raf/internal/job"
+	"github.com/chativy/raf/internal/status"
+)
+
+func TestSteerHandleCommitsOnCloseAndReadsEmpty(t *testing.T) {
+	root := t.TempDir()
+	jobPath := "job-1"
+	jobDir := job.StoragePath(filepath.Join(root, "jobs"), jobPath)
+	if err := os.MkdirAll(jobDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	identities, err := identity.Open(root, 501)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := identities.Ensure(jobPath, 501); err != nil {
+		t.Fatal(err)
+	}
+	if err := status.WriteWithIdentity(jobDir, status.Queued, "prompt committed", 45000, 45000, 501); err != nil {
+		t.Fatal(err)
+	}
+	journal, err := event.OpenJournal(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer journal.Close()
+	control := &controller{
+		journal:    journal,
+		identities: identities,
+		adminUID:   501,
+		jobsRoot:   filepath.Join(root, "jobs"),
+	}
+
+	handle := &steerHandle{
+		jobPath:   jobPath,
+		control:   control,
+		callerUID: 501,
+		writable:  true,
+	}
+	if written, errno := handle.Write(context.Background(), []byte("change direction"), 0); errno != 0 || written != 16 {
+		t.Fatalf("write = %d, %v", written, errno)
+	}
+	if errno := handle.Flush(context.Background()); errno != 0 {
+		t.Fatal(errno)
+	}
+
+	file, err := os.Open(filepath.Join(root, ".reactivefuse", "events.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	var decoded event.Event
+	if err := json.NewDecoder(bufio.NewReader(file)).Decode(&decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded.Kind != event.Steer || decoded.Text != "change direction" {
+		t.Fatalf("got %+v", decoded)
+	}
+
+	readOnly := &steerHandle{jobPath: jobPath, control: control, callerUID: 501}
+	result, errno := readOnly.Read(context.Background(), make([]byte, 32), 0)
+	if errno != 0 || result == nil || result.Size() != 0 {
+		t.Fatalf("read result=%v errno=%v", result, errno)
+	}
+}

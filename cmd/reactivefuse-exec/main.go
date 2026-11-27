@@ -1,0 +1,248 @@
+// reactivefuse-exec starts a trusted ReactiveFuse worker as an allocated job identity.
+package main
+
+import (
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+)
+
+const (
+	firstIdentity = 45000
+	lastIdentity  = 45999
+)
+
+type identityRecord struct {
+	Path       string `json:"path"`
+	UID        uint32 `json:"uid"`
+	GID        uint32 `json:"gid"`
+	CreatorUID uint32 `json:"creatorUid"`
+	CreatorJob string `json:"creatorJob,omitempty"`
+}
+
+type identityState struct {
+	Records []identityRecord `json:"records"`
+}
+
+func main() {
+	if err := run(os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, "reactivefuse-exec:", err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string) error {
+	flags := flag.NewFlagSet("reactivefuse-exec", flag.ContinueOnError)
+	stateRoot := flags.String("state-root", "", "ReactiveFuse state root")
+	mountRoot := flags.String("mount-root", "", "ReactiveFuse mount root")
+	jobPath := flags.String("job", "", "canonical job path")
+	nodePath := flags.String("node", "", "Node.js executable")
+	workerPath := flags.String("worker", "", "worker script")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if os.Geteuid() != 0 {
+		return fmt.Errorf("must be root or use the installed setuid helper")
+	}
+	if flags.NArg() != 0 {
+		return fmt.Errorf("unexpected arguments: %s", strings.Join(flags.Args(), " "))
+	}
+	for name, value := range map[string]string{
+		"state-root": *stateRoot,
+		"mount-root": *mountRoot,
+		"job":        *jobPath,
+		"node":       *nodePath,
+		"worker":     *workerPath,
+	} {
+		if value == "" {
+			return fmt.Errorf("--%s is required", name)
+		}
+	}
+	resolvedState, err := resolveDirectory(*stateRoot)
+	if err != nil {
+		return fmt.Errorf("state root: %w", err)
+	}
+	resolvedMount, err := resolveDirectory(*mountRoot)
+	if err != nil {
+		return fmt.Errorf("mount root: %w", err)
+	}
+	if err := authorizeCaller(resolvedState); err != nil {
+		return err
+	}
+	record, err := loadIdentity(resolvedState, *jobPath)
+	if err != nil {
+		return err
+	}
+	if err := validateIdentity(record.UID, record.GID); err != nil {
+		return err
+	}
+	if err := prepareSession(resolvedState, record); err != nil {
+		return err
+	}
+
+	workDir := filepath.Join(resolvedMount, "jobs", storageRelative(record.Path))
+	workerArgs := []string{
+		"--experimental-strip-types",
+		*workerPath,
+		"--state-root",
+		resolvedState,
+		"--mount-root",
+		resolvedMount,
+		"--job",
+		record.Path,
+		"--uid",
+		strconv.FormatUint(uint64(record.UID), 10),
+		"--gid",
+		strconv.FormatUint(uint64(record.GID), 10),
+		"--creator-uid",
+		strconv.FormatUint(uint64(record.CreatorUID), 10),
+	}
+	workerArgs = append(workerArgs, creatorJobArgs(record.CreatorJob)...)
+	command := exec.Command(*nodePath, workerArgs...)
+	command.Stdin = os.Stdin
+	command.Stdout = os.Stdout
+	command.Stderr = os.Stderr
+	command.Dir = workDir
+	command.Env = os.Environ()
+	command.SysProcAttr = &syscall.SysProcAttr{
+		Credential: &syscall.Credential{
+			Uid: record.UID,
+			Gid: uint32(os.Getgid()),
+		},
+	}
+	return command.Run()
+}
+
+func validateIdentity(uid, gid uint32) error {
+	if uid < firstIdentity || uid > lastIdentity {
+		return fmt.Errorf("uid %d is outside the job identity range", uid)
+	}
+	if gid < firstIdentity || gid > lastIdentity {
+		return fmt.Errorf("gid %d is outside the job identity range", gid)
+	}
+	return nil
+}
+
+func loadIdentity(stateRoot, jobPath string) (identityRecord, error) {
+	if err := validateJobPath(jobPath); err != nil {
+		return identityRecord{}, err
+	}
+	data, err := os.ReadFile(filepath.Join(stateRoot, ".reactivefuse", "identities.json"))
+	if err != nil {
+		return identityRecord{}, fmt.Errorf("read identities: %w", err)
+	}
+	var state identityState
+	if err := json.Unmarshal(data, &state); err != nil {
+		return identityRecord{}, fmt.Errorf("decode identities: %w", err)
+	}
+	for _, record := range state.Records {
+		if record.Path == jobPath {
+			return record, nil
+		}
+	}
+	return identityRecord{}, fmt.Errorf("unknown job %q", jobPath)
+}
+
+func prepareSession(stateRoot string, record identityRecord) error {
+	controlRoot := filepath.Join(stateRoot, ".reactivefuse")
+	sessionsRoot := filepath.Join(controlRoot, "sessions")
+	directory := filepath.Join(sessionsRoot, storageRelative(record.Path))
+	if err := os.MkdirAll(directory, 0o700); err != nil {
+		return fmt.Errorf("create session directory: %w", err)
+	}
+	for _, path := range []string{controlRoot, sessionsRoot} {
+		if err := os.Chown(path, os.Getuid(), os.Getgid()); err != nil {
+			return err
+		}
+		if err := os.Chmod(path, 0o711); err != nil {
+			return err
+		}
+	}
+	if err := os.Chown(directory, int(record.UID), int(record.GID)); err != nil {
+		return err
+	}
+	return os.Chmod(directory, 0o700)
+}
+
+func authorizeCaller(stateRoot string) error {
+	caller := callerUID()
+	if caller == 0 {
+		return nil
+	}
+	info, err := os.Stat(stateRoot)
+	if err != nil {
+		return err
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return fmt.Errorf("cannot identify state root owner")
+	}
+	if caller != stat.Uid {
+		return fmt.Errorf("uid %d does not own state root %s", caller, stateRoot)
+	}
+	return nil
+}
+
+func callerUID() uint32 {
+	if uid := os.Getuid(); uid != 0 {
+		return uint32(uid)
+	}
+	if value := os.Getenv("SUDO_UID"); value != "" {
+		if parsed, err := strconv.ParseUint(value, 10, 32); err == nil {
+			return uint32(parsed)
+		}
+	}
+	return 0
+}
+
+func resolveDirectory(path string) (string, error) {
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(resolved)
+	if err != nil {
+		return "", err
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("%s is not a directory", path)
+	}
+	return filepath.Abs(resolved)
+}
+
+func storageRelative(jobPath string) string {
+	parts := strings.Split(jobPath, string(filepath.Separator))
+	result := make([]string, 0, len(parts)*2)
+	for index, part := range parts {
+		if index > 0 {
+			result = append(result, "jobs")
+		}
+		result = append(result, part)
+	}
+	return filepath.Join(result...)
+}
+
+func validateJobPath(jobPath string) error {
+	if jobPath == "" || filepath.IsAbs(jobPath) {
+		return fmt.Errorf("invalid job path %q", jobPath)
+	}
+	for _, part := range strings.Split(jobPath, string(filepath.Separator)) {
+		if part == "" || part == "." || part == ".." || strings.HasPrefix(part, ".") || filepath.Base(part) != part {
+			return fmt.Errorf("invalid job path %q", jobPath)
+		}
+	}
+	return nil
+}
+
+func creatorJobArgs(creatorJob string) []string {
+	if creatorJob == "" {
+		return nil
+	}
+	return []string{"--creator-job", creatorJob}
+}

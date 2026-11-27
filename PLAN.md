@@ -1,0 +1,348 @@
+# ReactiveFuse Plan
+
+Status: filesystem, nested identities, and Pi Durable bridge core implemented
+
+## Product
+
+ReactiveFuse exposes a filesystem-driven job interface backed by Pi Durable.
+A user prepares a job directory, writes a prompt, watches response files, steers
+the running agent, and answers inquiries using filesystem operations.
+
+The Go daemon owns the filesystem and event journal. A TypeScript bridge owns Pi
+Durable sessions, model calls, tools, and skills.
+
+`scripts/up.ts` supervises both processes. Preflight distinguishes active,
+absent, and stale mountpoints; stale FSKit mounts are force-unmounted before
+recreation. The shutdown finalizer stops the bridge, stops the mount daemon, and
+force-unmounts any remaining mount.
+
+## Job Layout
+
+```text
+mount/
+├── jobs/
+│   └── job-001/
+│       ├── .template
+│       ├── config.json
+│       ├── prompt
+│       ├── steer
+│       ├── response.jsonl
+│       ├── response.md
+│       ├── inquiry
+│       ├── upper/
+│       ├── status.json
+│       ├── done
+│       └── jobs/
+│           └── child-001/
+│               ├── config.json
+│               ├── prompt
+│               └── jobs/
+└── by-status/
+    ├── setup/
+    ├── queued/
+    ├── running/
+    ├── waiting/
+    ├── done/
+    ├── failed/
+    └── canceled/
+```
+
+`jobs/<job-id>` is the canonical path. `by-status` is a read-only logical view.
+Each job appears under exactly one current status. The status view must not be
+used as the Agent's cwd.
+
+Job identity is hierarchical. A child stored as
+`jobs/actual/jobs/child-001` has the semantic path `actual/child-001` in
+events and status views. The reserved `jobs/` directory is outside the
+working overlay.
+
+## Execution Identity
+
+Each job receives a persistent UID/GID from the configured pool, currently
+`45000-45999`. Allocations live in
+`<state-root>/.reactivefuse/identities.json`. The development default state root
+is `.reactivestate/`.
+
+Creation permission and ownership are separate:
+
+- A user can create a top-level job or a nested administrative job.
+- A parent job can create only its direct children.
+- The new execution identity owns the job from creation.
+- The creator receives provisioning write access while status is `setup`.
+- `prompt` close changes status to `queued`, activates the identity, and
+  revokes creator write access.
+- The parent can read child status and results after activation, but cannot
+  modify or steer the child.
+- A child cannot access its parent or siblings.
+
+The bridge launches workloads through the installed setuid
+`/usr/local/libexec/reactivefuse-exec`. The helper accepts no arbitrary command:
+it derives the job path from state, validates the identity range, prepares the
+job session, and starts the trusted worker with the allocated UID/GID. The
+macFUSE daemon and bridge always run as the normal user.
+
+FSKit currently mounts with `noowners`. The daemon returns the allocated UID
+and GID in FUSE attributes and enforces access using caller UID, but macOS
+`stat` may normalize the displayed owner to the mount user. `status.json`
+records the authoritative owner and creator identities.
+
+## Configuration
+
+`.template` selects the lower directory and supplies the initial `config.json`:
+
+```json
+{
+  "version": 1,
+  "mode": "one-shot",
+  "model": {
+    "provider": "openai",
+    "modelId": "gpt-5.4-mini",
+    "thinkingLevel": "medium",
+    "baseUrl": "https://gateway.example",
+    "authToken": "optional-bearer-token"
+  },
+  "tools": ["shell", "read", "image", "write"],
+  "skills": "job-only",
+  "overlay": true,
+  "maxTurns": 50,
+  "stateCommands": {
+    "running": ["./hooks/running.sh"],
+    "waiting": ["./hooks/waiting.sh"],
+    "done": ["./hooks/done.sh"]
+  }
+}
+```
+
+`.template` is a job-local bootstrap file. Its trimmed, non-empty contents
+select the lower directory. The logical job config resolves from
+`upper/config.json` first and the template second. A template may omit
+`config.json`, in which case the user creates it in the job root. An empty file
+uses the job-local working set, where user-created files and config live
+directly in `upper/`.
+
+If no config exists, the worker uses defaults and resolves the model from
+`REACTIVEFUSE_MODEL_*` or `ANTHROPIC_MODEL`. A non-empty `prompt` in the
+selected template is copied to the job root and committed when `.template`
+closes.
+
+`model.baseUrl` selects an Anthropic-compatible endpoint. `model.authToken`
+supplies Bearer authentication ahead of `model.apiKey` and ambient
+credentials. The file is visible to the job agent, so environment credentials
+remain preferable for secrets.
+
+The lower directory is read-only. The current job receives a writable upper
+layer and the job directory itself is the merged view. `~/` is expanded before
+resolution. If the lower tree contains the state root or mount point, those
+runtime paths are excluded from lookup, listing, copy-up, creation, and rename.
+A template inside either runtime path is rejected.
+
+Creating a job leaves `.template` empty and starts in the standalone working
+set mode.
+
+The filesystem exposes the job directory as a live overlay. Reads fall through
+to lower; writes copy the affected path into upper. Deletions create whiteout
+markers in upper instead of modifying lower.
+
+After a status transition, the command configured under `stateCommands[target]`
+runs with the job directory as cwd. It receives the standard state arguments
+and matching `REACTIVEFUSE_*` environment variables.
+
+The cached overlay records the `.template` bootstrap and effective config
+source metadata. A write or atomic rename is detected on the next namespace
+access, which rebuilds the layers once; ordinary file operations reuse the
+cache.
+
+## Control File Semantics
+
+### prompt
+
+`prompt` is a persistent normal file.
+
+```text
+open/write
+→ final flush/close
+→ validate referenced files
+→ set status queued
+→ start one Durable run
+```
+
+The prompt remains readable after the run starts. A prompt close is idempotent
+by job ID, content hash, and run ID.
+
+### steer
+
+`steer` is a virtual regular control file. No caller content is retained.
+
+```text
+open/write
+→ final flush/close
+→ commit one steering message
+→ discard the in-memory buffer
+→ read returns EOF
+```
+
+An open writer can span multiple writes; final close commits exactly one
+message. Prior messages cannot be read back.
+A steer while running is queued by Durable. A steer after `done` removes the
+completion marker, sets status to `running`, and starts a new Durable run for
+the same conversation.
+
+FSKit can briefly cache write bytes and size until the inode invalidation from
+close reaches the kernel. The daemon issues content and entry invalidation on
+flush; after that, `stat` reports zero and reads return EOF.
+
+### inquiry answers
+
+The job-level `inquiry` file is visible only during an inquiry wait. Rewriting
+it with JSON passes the parsed JSON value to the tool; other content is wrapped
+as `{"text": "<contents>"}`. Every question and answer is recorded in
+`response.jsonl`, and the inquiry file is hidden again after the wait ends.
+
+### done
+
+`done` is written atomically only after the final response, overlay outputs,
+usage, and Durable run state are committed. Durable state remains authoritative.
+
+## Status
+
+User-visible statuses:
+
+- `setup`: configuration and files are being prepared
+- `queued`: prompt committed, waiting for runtime or attachments
+- `running`: the agent is active
+- `waiting`: waiting for a client tool, inquiry, approval, or retry
+- `done`: completed successfully
+- `failed`: terminal failure
+- `canceled`: canceled by a user or system policy
+
+Detailed waiting reasons live in `status.json` and do not create additional
+top-level folders.
+
+Status views preserve the job hierarchy. Each job node is a directory whose
+`.job` entry links to the canonical job:
+
+```text
+by-status/queued/actual/child-001/.job
+→ ../../../../jobs/actual/jobs/child-001
+```
+
+Only the owning identity, its creator while provisioning, its parent for
+read-only access, and the administrator can see the node.
+
+## Trigger Rules
+
+- File creation alone does not start a job.
+- `prompt` starts on final write-close after all explicit `@path` references
+  validate.
+- A generic `@path` resolves only inside the job or its configured lower view.
+- A missing or ambiguous attachment leaves the job in `queued`; the host never
+  guesses silently.
+- The agent may use the shell tool to resolve an unqualified filename mentioned
+  in prose.
+- FUSE write callbacks stage bytes; close callbacks commit control events.
+- FUSE callbacks never wait synchronously for a model or Pi Durable run.
+
+## Overlay
+
+```text
+lower: directory named by `.template` (read-only)
+upper: jobs/<job-id>/upper
+view:  jobs/<job-id>
+```
+
+Required operations:
+
+- fallback lookup: upper, then lower
+- copy-up on write, truncate, metadata change, or rename
+- whiteouts for lower-only deletion
+- merged directory listings
+- lower path and symlink escape protection
+- pinned lower snapshot ID and content hash per run
+
+Control files remain outside the overlay and are hidden from the agent.
+
+## Tools and Pi Durable
+
+Each job is a Pi Durable conversation. The prompt creates the primary run.
+
+- Server tools execute in `ToolTask` with `cwd=jobs/<id>`.
+- Client tools park on typed signals.
+- Client results contain artifact IDs, not large binary values.
+- Server and client executor endpoints default to built-in implementations.
+- Executor role and version are pinned in the tool-call record.
+
+## Bridge
+
+The TypeScript bridge owns a durable cursor over
+`.reactivefuse/events.jsonl`. A complete JSONL record is acknowledged only after
+its event is dispatched. Each active job has one persistent worker process
+speaking JSON lines over stdin/stdout.
+
+`npm run up` supervises the Go mount and TypeScript bridge as one process tree.
+It creates the runtime directories and shuts both children down together.
+
+- Prompt and steer event IDs are Durable `requestId` values.
+- The worker opens JSONL storage under `.reactivefuse/sessions/`.
+- `LiveDoc` updates `response.md`; committed tool start, status, and end records
+  append to `response.jsonl`.
+- Settled submissions append answers and write `done` when all active work ends.
+- `ask_user` writes the job-level `inquiry`, records the question in
+  `response.jsonl`, parks on a typed Durable signal, and wakes when the inquiry
+  is answered.
+- Workers are launched through `reactivefuse-exec` when a privileged launch path
+  is configured.
+
+## Skills
+
+Only `jobs/<id>/skills` are advertised to the job. Pi skills remain prompt
+resources, not a dedicated skill tool. A later slice adds server/client skill
+providers with opaque resource IDs.
+
+## Images and Other Blobs
+
+- Images in the lower directory are read-only; generated or modified images go
+  to the upper layer.
+- The FUSE daemon validates MIME, size, dimensions, and content hash.
+- Image bytes are stored as artifacts; signals and JSON events carry artifact
+  IDs.
+- Vision-capable models receive normalized images. Other models receive OCR or
+  captions, or use a tool to inspect the artifact.
+- Shell can locate files but does not make image pixels visible to the model.
+
+## Failure and Recovery
+
+- FUSE operations append a change journal record after completion.
+- The bridge maintains a durable cursor.
+- Prompt and steer partial writes never trigger work.
+- Reopening the mount reconciles the status view from Durable and local status
+  records.
+- Unmount stops new triggers, drains current filesystem operations, commits the
+  journal, and then detaches the runtime. It does not erase the session.
+
+## Implementation Phases
+
+1. Complete: configuration, status model, control buffers, reference parsing
+2. Complete: job preparation and isolated upper workspace
+3. Complete: FSKit mount and close-triggered prompt/steer events
+4. Complete: logical `by-status` views in the FUSE namespace
+5. Complete: live lower/upper overlay with copy-up and whiteouts
+6. Complete: nested jobs, execution identities, provisioning revocation
+7. Complete: Pi Durable bridge, prompt/steer routing, inquiry answers, done output
+8. Next: privileged end-to-end launch validation and client/server tool routing
+9. Then: artifacts, image processors, and recovery failure injection
+
+## Filesystem Slice Acceptance
+
+- `.template` contents resolve safely.
+- `.template` directory contents appear through the merged job view.
+- Modifying the job workspace does not modify the configured lower directory.
+- Copy-up changes only upper; deletion uses a whiteout.
+- status records are written atomically.
+- status aliases expose jobs under their current status.
+- explicit `@path` references are parsed without claiming ownership of arbitrary
+  prose paths.
+- prompt and steer commit only after writer close.
+- steer retains no contents; cached write data is invalidated after close.
+- user-created and parent-created jobs allocate distinct execution identities.
+- creator write access is revoked when the prompt is committed.
+- nested jobs appear under their semantic paths in events and status views.

@@ -1,0 +1,72 @@
+package identity
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/chativy/raf/internal/job"
+	"github.com/chativy/raf/internal/status"
+)
+
+func TestCreatorAndExecutionIdentityAreSeparated(t *testing.T) {
+	root := t.TempDir()
+	store, err := Open(root, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent, err := store.Ensure("actual", 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, err := store.Ensure("actual/child", parent.UID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parent.UID == child.UID || child.CreatorUID != parent.UID || child.CreatorJob != "actual" {
+		t.Fatalf("unexpected identities: parent=%+v child=%+v", parent, child)
+	}
+	if !store.CanAccess("actual/child", parent.UID, true) {
+		t.Fatal("creator should provision a setup child job")
+	}
+	if store.CanAccess("actual", child.UID, false) {
+		t.Fatal("child must not see its parent")
+	}
+
+	childDir := job.StoragePath(filepath.Join(root, "jobs"), "actual/child")
+	if err := os.MkdirAll(childDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := status.Write(childDir, status.Queued, "prompt committed"); err != nil {
+		t.Fatal(err)
+	}
+	if store.CanAccess("actual/child", parent.UID, true) {
+		t.Fatal("creator write access was not revoked after activation")
+	}
+	if !store.CanAccess("actual/child", parent.UID, false) {
+		t.Fatal("parent lost read access after activation")
+	}
+}
+
+func TestIdentityStorePersistsAllocations(t *testing.T) {
+	root := t.TempDir()
+	store, err := Open(root, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	userJob, err := store.Ensure("user-job", 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(root, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reloaded, exists := reopened.Record("user-job")
+	if !exists || reloaded.UID != userJob.UID {
+		t.Fatalf("got %+v", reloaded)
+	}
+	if _, err := reopened.Ensure("forbidden", 2000); err == nil {
+		t.Fatal("non-admin created a top-level job")
+	}
+}
