@@ -569,7 +569,7 @@ printf '%s\n' "$PWD|$RAF_AGENT|$RAF_STATE|$RAF_PREVIOUS_STATE|$RAF_REASON|$*" > 
 func TestRuntimeExclusionsHideStateAndMount(t *testing.T) {
 	root := t.TempDir()
 	lower := filepath.Join(root, "project")
-	stateRoot := filepath.Join(root, "project", ".reactivestate")
+	stateRoot := filepath.Join(root, "project", ".rafstate")
 	mountRoot := filepath.Join(root, "project", "mount")
 	for _, directory := range []string{lower, stateRoot, mountRoot} {
 		if err := os.MkdirAll(directory, 0o755); err != nil {
@@ -584,7 +584,7 @@ func TestRuntimeExclusionsHideStateAndMount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(excluded) != 2 || excluded[0] != ".reactivestate" || excluded[1] != "mount" {
+	if len(excluded) != 2 || excluded[0] != ".rafstate" || excluded[1] != "mount" {
 		t.Fatalf("excluded = %v", excluded)
 	}
 	if _, err := control.runtimeExclusions(filepath.Join(stateRoot, "nested")); err == nil {
@@ -594,7 +594,7 @@ func TestRuntimeExclusionsHideStateAndMount(t *testing.T) {
 
 func TestRuntimeExclusionsAllowStateTemplates(t *testing.T) {
 	root := t.TempDir()
-	stateRoot := filepath.Join(root, ".reactivestate")
+	stateRoot := filepath.Join(root, ".rafstate")
 	templates := filepath.Join(stateRoot, "templates", "repository")
 	if err := os.MkdirAll(templates, 0o755); err != nil {
 		t.Fatal(err)

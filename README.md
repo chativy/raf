@@ -45,13 +45,13 @@ Runtime locations:
 | --- | --- |
 | `mount/agents/` | Canonical agent filesystem namespace. |
 | `mount/by-status/` | Read-only virtual status view. |
-| `.reactivestate/agents/` | Persistent agent backing directories. |
-| `.reactivestate/.raf/identities.json` | Allocated creator and execution identities. |
-| `.reactivestate/.raf/events.jsonl` | Filesystem trigger journal. |
-| `.reactivestate/.raf/bridge-cursor.json` | Last committed journal offset. |
-| `.reactivestate/.raf/bridge.lock` | Single bridge instance lock. |
-| `.reactivestate/.raf/sessions/` | Pi Durable JSONL session stores. |
-| `.reactivestate/.raf/steer/` | Backing data for virtual steer files. |
+| `.rafstate/agents/` | Persistent agent backing directories. |
+| `.rafstate/.raf/identities.json` | Allocated creator and execution identities. |
+| `.rafstate/.raf/events.jsonl` | Filesystem trigger journal. |
+| `.rafstate/.raf/bridge-cursor.json` | Last committed journal offset. |
+| `.rafstate/.raf/bridge.lock` | Single bridge instance lock. |
+| `.rafstate/.raf/sessions/` | Pi Durable JSONL session stores. |
+| `.rafstate/.raf/steer/` | Backing data for virtual steer files. |
 
 ## Requirements
 
@@ -67,7 +67,7 @@ sudo npm run install-helper
 direnv exec .. npm run up
 ```
 
-`npm run up` creates `.reactivestate/` and `mount/`, starts macFUSE and the Durable
+`npm run up` creates `.rafstate/` and `mount/`, starts macFUSE and the Durable
 bridge together, and stops both on Ctrl-C. Create an agent in another terminal:
 
 Before mounting, the supervisor refuses an active mount and force-unmounts a
@@ -399,7 +399,7 @@ answers, tool calls, inquiries, or errors are needed.
 When `/usr/local/libexec/raf-exec` exists, the bridge uses it
 automatically. Without the helper, workers run under the bridge process UID for
 development.
-For split debugging, `npm run bridge -- --state-root ./.reactivestate --mount-root ./mount`
+For split debugging, `npm run bridge -- --state-root ./.rafstate --mount-root ./mount`
 starts only the bridge.
 
 ## Verify
@@ -407,7 +407,7 @@ starts only the bridge.
 ```bash
 ls mount/agents/agent-001
 ls -la mount/by-status/queued/agent-001
-tail -n 1 .reactivestate/.raf/events.jsonl
+tail -n 1 .rafstate/.raf/events.jsonl
 ```
 
 Run unit tests with:

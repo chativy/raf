@@ -7,5 +7,5 @@ tmp/
 node_modules/
 *.tsbuildinfo
 /state/
-/.reactivestate/
+/.rafstate/
 /mount/

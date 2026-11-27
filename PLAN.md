@@ -62,7 +62,7 @@ working overlay.
 Each agent receives a persistent UID/GID from the configured pool, currently
 `45000-45999`. Allocations live in
 `<state-root>/.raf/identities.json`. The development default state root
-is `.reactivestate/`.
+is `.rafstate/`.
 
 Creation permission and ownership are separate:
 

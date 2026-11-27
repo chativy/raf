@@ -15,7 +15,7 @@ if (process.geteuid?.() === 0) {
 
 const { values } = parseArgs({
   options: {
-    "state-root": { type: "string", default: "./.reactivestate" },
+    "state-root": { type: "string", default: "./.rafstate" },
     "mount-root": { type: "string", default: "./mount" },
     exec: { type: "string" },
     "poll-ms": { type: "string", default: "200" },
