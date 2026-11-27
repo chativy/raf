@@ -358,7 +358,9 @@ Prompts and steers are submitted with their event ID as the Durable
 
 - `response.jsonl`: start, inquiry, inquiry answer, tool start/status/end, final
   answer, and error records
-- `response.md`: latest response text
+- `response.md`: only the latest assistant response text. It is cleared for a
+  new prompt, replaced as partial text arrives, and replaced again with the
+  final answer. Responses are not appended.
 - `inquiry`: visible only while waiting on an `ask_user` question; writing a
   replacement value answers it
 - `done`: final usage and completion record
@@ -366,6 +368,8 @@ Prompts and steers are submitted with their event ID as the Durable
 Writing JSON to `inquiry` passes that JSON value to the tool. Other non-empty
 content is delivered as `{"text": "<contents>"}`. The file disappears from the
 agent view outside the waiting state; inquiry history remains in `response.jsonl`.
+Use `response.md` for the current answer and `response.jsonl` when earlier
+answers, tool calls, inquiries, or errors are needed.
 
 When `/usr/local/libexec/reactivefuse-exec` exists, the bridge uses it
 automatically. Without the helper, workers run under the bridge process UID for
