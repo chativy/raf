@@ -2,6 +2,7 @@ package status
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -73,6 +74,9 @@ func EnsureAgentsRoot(root string) error {
 
 func migrateNestedAgents(parent string) error {
 	entries, err := os.ReadDir(parent)
+	if errors.Is(err, os.ErrPermission) {
+		return nil
+	}
 	if err != nil {
 		return fmt.Errorf("read agents directory: %w", err)
 	}
@@ -87,12 +91,19 @@ func migrateNestedAgents(parent string) error {
 		if os.IsNotExist(currentErr) {
 			if _, legacyErr := os.Stat(legacy); legacyErr == nil {
 				if err := os.Rename(legacy, current); err != nil {
+					if errors.Is(err, os.ErrPermission) {
+						continue
+					}
 					return fmt.Errorf("migrate nested jobs under %s: %w", agentDir, err)
 				}
 				currentErr = nil
+			} else if errors.Is(legacyErr, os.ErrPermission) {
+				continue
 			} else if !os.IsNotExist(legacyErr) {
 				return fmt.Errorf("stat nested legacy jobs under %s: %w", agentDir, legacyErr)
 			}
+		} else if errors.Is(currentErr, os.ErrPermission) {
+			continue
 		} else if currentErr != nil {
 			return fmt.Errorf("stat nested agents under %s: %w", agentDir, currentErr)
 		}

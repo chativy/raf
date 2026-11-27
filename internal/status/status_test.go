@@ -43,6 +43,21 @@ func TestEnsureAgentsRootMigratesLegacyAgentDirectories(t *testing.T) {
 	}
 }
 
+func TestEnsureAgentsRootSkipsInaccessibleSessionDirectories(t *testing.T) {
+	root := t.TempDir()
+	inaccessible := filepath.Join(root, ".reactivefuse", "sessions", "private")
+	if err := os.MkdirAll(inaccessible, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(inaccessible, 0); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(inaccessible, 0o700)
+	if err := EnsureAgentsRoot(root); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestWriteAndReadStatus(t *testing.T) {
 	agentDir := t.TempDir()
 	if err := Write(agentDir, Running, "agent active"); err != nil {
