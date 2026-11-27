@@ -317,6 +317,24 @@ To cancel an active agent:
 printf '%s\n' 'stop requested' > mount/agents/agent-001/cancel
 ```
 
+## Status Lifecycle
+
+`status.json` records the current state:
+
+| Status | Entered by |
+| --- | --- |
+| `setup` | Agent creation or discovery; an empty prompt also leaves the agent in setup. |
+| `queued` | Non-empty `prompt` write-close. |
+| `running` | The bridge dispatches a prompt or steer to the worker, or an inquiry answer resumes it. |
+| `waiting` | `ask_user` or a tool parked in a waiting/sleeping state. |
+| `done` | Every active submission settled successfully. |
+| `failed` | Prompt/config/reference validation error, worker launch failure, or model/tool exception. |
+| `canceled` | Writing and closing `cancel` while the agent is active. |
+
+`done`, `failed`, and `canceled` are terminal. A new steer can reactivate a
+`done` agent. `cancel` is visible only in `queued`, `running`, or `waiting`;
+writing an empty cancel file uses `user canceled` as the reason.
+
 ## Bridge
 
 The bridge tails committed events and starts one persistent worker per agent.
