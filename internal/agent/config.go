@@ -1,4 +1,4 @@
-package job
+package agent
 
 import (
 	"bytes"
@@ -20,7 +20,7 @@ type SkillsMode string
 
 const (
 	SkillsAll        SkillsMode = "all"
-	SkillsJobOnly    SkillsMode = "job-only"
+	SkillsAgentOnly  SkillsMode = "agent-only"
 	SkillsSystemOnly SkillsMode = "system-only"
 )
 
@@ -82,9 +82,9 @@ func (c Config) Validate() error {
 		return fmt.Errorf("unsupported mode %q", c.Mode)
 	}
 	switch c.Skills {
-	case SkillsAll, SkillsJobOnly, SkillsSystemOnly:
+	case SkillsAll, SkillsAgentOnly, SkillsSystemOnly:
 	default:
-		return fmt.Errorf("skills must be %q, %q, or %q", SkillsAll, SkillsJobOnly, SkillsSystemOnly)
+		return fmt.Errorf("skills must be %q, %q, or %q", SkillsAll, SkillsAgentOnly, SkillsSystemOnly)
 	}
 	if c.MaxTurns < 0 {
 		return fmt.Errorf("maxTurns must be non-negative")

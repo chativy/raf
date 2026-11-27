@@ -13,21 +13,21 @@ import (
 
 type templateNode struct {
 	fs.Inode
-	jobPath string
-	jobDir  string
-	path    string
-	control *controller
+	agentPath string
+	agentDir  string
+	path      string
+	control   *controller
 }
 
 func (n *templateNode) Access(ctx context.Context, mask uint32) syscall.Errno {
-	if n.control.authorized(ctx, n.jobPath, writeAccess(mask)) {
+	if n.control.authorized(ctx, n.agentPath, writeAccess(mask)) {
 		return 0
 	}
 	return accessDenied()
 }
 
 func (n *templateNode) Getattr(ctx context.Context, handle fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
-	if !n.control.authorized(ctx, n.jobPath, false) {
+	if !n.control.authorized(ctx, n.agentPath, false) {
 		return accessDenied()
 	}
 	info, err := os.Lstat(n.path)
@@ -35,12 +35,12 @@ func (n *templateNode) Getattr(ctx context.Context, handle fs.FileHandle, out *f
 		return fs.ToErrno(err)
 	}
 	setStat(out, info)
-	applyOwner(&out.Attr, n.control.owner(n.jobPath))
+	applyOwner(&out.Attr, n.control.owner(n.agentPath))
 	return 0
 }
 
 func (n *templateNode) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint32, syscall.Errno) {
-	if !n.control.authorized(ctx, n.jobPath, writeOpen(flags)) {
+	if !n.control.authorized(ctx, n.agentPath, writeOpen(flags)) {
 		return nil, 0, accessDenied()
 	}
 	file, err := os.OpenFile(n.path, int(flags), 0o600)
@@ -49,15 +49,15 @@ func (n *templateNode) Open(ctx context.Context, flags uint32) (fs.FileHandle, u
 	}
 	return &templateHandle{
 		file:       file,
-		jobPath:    n.jobPath,
-		jobDir:     n.jobDir,
+		agentPath:  n.agentPath,
+		agentDir:   n.agentDir,
 		controller: n.control,
 		callerUID:  n.control.callerUID(ctx),
 	}, fuse.FOPEN_DIRECT_IO, 0
 }
 
 func (n *templateNode) Setattr(ctx context.Context, handle fs.FileHandle, input *fuse.SetAttrIn, out *fuse.AttrOut) syscall.Errno {
-	if !n.control.authorized(ctx, n.jobPath, true) {
+	if !n.control.authorized(ctx, n.agentPath, true) {
 		return accessDenied()
 	}
 	if size, changesSize := input.GetSize(); changesSize {
@@ -76,8 +76,8 @@ func (n *templateNode) Setattr(ctx context.Context, handle fs.FileHandle, input 
 type templateHandle struct {
 	mu         sync.Mutex
 	file       *os.File
-	jobPath    string
-	jobDir     string
+	agentPath  string
+	agentDir   string
 	controller *controller
 	callerUID  uint32
 	dirty      bool
@@ -97,7 +97,7 @@ func (h *templateHandle) Read(ctx context.Context, destination []byte, offset in
 func (h *templateHandle) Write(ctx context.Context, data []byte, offset int64) (uint32, syscall.Errno) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if !h.controller.identities.CanAccess(h.jobPath, h.callerUID, true) {
+	if !h.controller.identities.CanAccess(h.agentPath, h.callerUID, true) {
 		return 0, accessDenied()
 	}
 	count, err := h.file.WriteAt(data, offset)
@@ -123,13 +123,13 @@ func (h *templateHandle) Flush(ctx context.Context) syscall.Errno {
 	}
 	data, err := os.ReadFile(h.file.Name())
 	if err == nil {
-		h.commitErr = h.controller.commitTemplate(h.jobPath, h.jobDir, string(data), h.callerUID)
+		h.commitErr = h.controller.commitTemplate(h.agentPath, h.agentDir, string(data), h.callerUID)
 	}
 	return fs.ToErrno(h.commitErr)
 }
 
 func (h *templateHandle) Fsync(ctx context.Context, flags uint32) syscall.Errno {
-	if !h.controller.identities.CanAccess(h.jobPath, h.callerUID, true) {
+	if !h.controller.identities.CanAccess(h.agentPath, h.callerUID, true) {
 		return accessDenied()
 	}
 	return fs.ToErrno(h.file.Sync())
@@ -141,7 +141,7 @@ func (h *templateHandle) Getattr(ctx context.Context, out *fuse.AttrOut) syscall
 		return fs.ToErrno(err)
 	}
 	out.Attr.FromStat(info.Sys().(*syscall.Stat_t))
-	applyOwner(&out.Attr, h.controller.owner(h.jobPath))
+	applyOwner(&out.Attr, h.controller.owner(h.agentPath))
 	return 0
 }
 

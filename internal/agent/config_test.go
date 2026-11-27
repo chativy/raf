@@ -1,4 +1,4 @@
-package job
+package agent
 
 import (
 	"path/filepath"
@@ -65,23 +65,23 @@ func TestParseConfigStateCommands(t *testing.T) {
 }
 
 func TestValidateID(t *testing.T) {
-	for _, id := range []string{"job-1", "2026-11-24_task"} {
+	for _, id := range []string{"agent-1", "2026-11-24_task"} {
 		if err := ValidateID(id); err != nil {
 			t.Fatalf("%q: %v", id, err)
 		}
 	}
-	for _, id := range []string{"", ".", "..", ".hidden", "../job", "a/b", `a\b`} {
+	for _, id := range []string{"", ".", "..", ".hidden", "../agent", "a/b", `a\b`} {
 		if err := ValidateID(id); err == nil {
 			t.Fatalf("%q should be rejected", id)
 		}
 	}
 }
 
-func TestNestedJobPaths(t *testing.T) {
+func TestNestedAgentPaths(t *testing.T) {
 	if err := ValidatePath("actual/child/grandchild"); err != nil {
 		t.Fatal(err)
 	}
-	for _, value := range []string{"", ".", "../job", "actual//child", "/absolute"} {
+	for _, value := range []string{"", ".", "../agent", "actual//child", "/absolute"} {
 		if err := ValidatePath(value); err == nil {
 			t.Fatalf("%q should be rejected", value)
 		}
@@ -89,7 +89,7 @@ func TestNestedJobPaths(t *testing.T) {
 	if got := ParentPath("actual/child"); got != "actual" {
 		t.Fatalf("got %q", got)
 	}
-	if got := StorageRelative("actual/child"); got != filepath.Join("actual", "jobs", "child") {
+	if got := StorageRelative("actual/child"); got != filepath.Join("actual", "agents", "child") {
 		t.Fatalf("got %q", got)
 	}
 }

@@ -1,4 +1,4 @@
-// reactivefuse-exec starts a trusted ReactiveFuse worker as an allocated job identity.
+// reactivefuse-exec starts a trusted ReactiveFuse worker as an allocated agent identity.
 package main
 
 import (
@@ -19,11 +19,11 @@ const (
 )
 
 type identityRecord struct {
-	Path       string `json:"path"`
-	UID        uint32 `json:"uid"`
-	GID        uint32 `json:"gid"`
-	CreatorUID uint32 `json:"creatorUid"`
-	CreatorJob string `json:"creatorJob,omitempty"`
+	Path         string `json:"path"`
+	UID          uint32 `json:"uid"`
+	GID          uint32 `json:"gid"`
+	CreatorUID   uint32 `json:"creatorUid"`
+	CreatorAgent string `json:"creatorAgent,omitempty"`
 }
 
 type identityState struct {
@@ -41,7 +41,7 @@ func run(args []string) error {
 	flags := flag.NewFlagSet("reactivefuse-exec", flag.ContinueOnError)
 	stateRoot := flags.String("state-root", "", "ReactiveFuse state root")
 	mountRoot := flags.String("mount-root", "", "ReactiveFuse mount root")
-	jobPath := flags.String("job", "", "canonical job path")
+	agentPath := flags.String("agent", "", "canonical agent path")
 	nodePath := flags.String("node", "", "Node.js executable")
 	workerPath := flags.String("worker", "", "worker script")
 	if err := flags.Parse(args); err != nil {
@@ -56,7 +56,7 @@ func run(args []string) error {
 	for name, value := range map[string]string{
 		"state-root": *stateRoot,
 		"mount-root": *mountRoot,
-		"job":        *jobPath,
+		"agent":      *agentPath,
 		"node":       *nodePath,
 		"worker":     *workerPath,
 	} {
@@ -75,7 +75,7 @@ func run(args []string) error {
 	if err := authorizeCaller(resolvedState); err != nil {
 		return err
 	}
-	record, err := loadIdentity(resolvedState, *jobPath)
+	record, err := loadIdentity(resolvedState, *agentPath)
 	if err != nil {
 		return err
 	}
@@ -86,7 +86,7 @@ func run(args []string) error {
 		return err
 	}
 
-	workDir := filepath.Join(resolvedMount, "jobs", storageRelative(record.Path))
+	workDir := filepath.Join(resolvedMount, "agents", storageRelative(record.Path))
 	workerArgs := []string{
 		"--experimental-strip-types",
 		*workerPath,
@@ -94,7 +94,7 @@ func run(args []string) error {
 		resolvedState,
 		"--mount-root",
 		resolvedMount,
-		"--job",
+		"--agent",
 		record.Path,
 		"--uid",
 		strconv.FormatUint(uint64(record.UID), 10),
@@ -103,7 +103,7 @@ func run(args []string) error {
 		"--creator-uid",
 		strconv.FormatUint(uint64(record.CreatorUID), 10),
 	}
-	workerArgs = append(workerArgs, creatorJobArgs(record.CreatorJob)...)
+	workerArgs = append(workerArgs, creatorAgentArgs(record.CreatorAgent)...)
 	command := exec.Command(*nodePath, workerArgs...)
 	command.Stdin = os.Stdin
 	command.Stdout = os.Stdout
@@ -121,16 +121,16 @@ func run(args []string) error {
 
 func validateIdentity(uid, gid uint32) error {
 	if uid < firstIdentity || uid > lastIdentity {
-		return fmt.Errorf("uid %d is outside the job identity range", uid)
+		return fmt.Errorf("uid %d is outside the agent identity range", uid)
 	}
 	if gid < firstIdentity || gid > lastIdentity {
-		return fmt.Errorf("gid %d is outside the job identity range", gid)
+		return fmt.Errorf("gid %d is outside the agent identity range", gid)
 	}
 	return nil
 }
 
-func loadIdentity(stateRoot, jobPath string) (identityRecord, error) {
-	if err := validateJobPath(jobPath); err != nil {
+func loadIdentity(stateRoot, agentPath string) (identityRecord, error) {
+	if err := validateAgentPath(agentPath); err != nil {
 		return identityRecord{}, err
 	}
 	data, err := os.ReadFile(filepath.Join(stateRoot, ".reactivefuse", "identities.json"))
@@ -142,11 +142,11 @@ func loadIdentity(stateRoot, jobPath string) (identityRecord, error) {
 		return identityRecord{}, fmt.Errorf("decode identities: %w", err)
 	}
 	for _, record := range state.Records {
-		if record.Path == jobPath {
+		if record.Path == agentPath {
 			return record, nil
 		}
 	}
-	return identityRecord{}, fmt.Errorf("unknown job %q", jobPath)
+	return identityRecord{}, fmt.Errorf("unknown agent %q", agentPath)
 }
 
 func prepareSession(stateRoot string, record identityRecord) error {
@@ -216,33 +216,33 @@ func resolveDirectory(path string) (string, error) {
 	return filepath.Abs(resolved)
 }
 
-func storageRelative(jobPath string) string {
-	parts := strings.Split(jobPath, string(filepath.Separator))
+func storageRelative(agentPath string) string {
+	parts := strings.Split(agentPath, string(filepath.Separator))
 	result := make([]string, 0, len(parts)*2)
 	for index, part := range parts {
 		if index > 0 {
-			result = append(result, "jobs")
+			result = append(result, "agents")
 		}
 		result = append(result, part)
 	}
 	return filepath.Join(result...)
 }
 
-func validateJobPath(jobPath string) error {
-	if jobPath == "" || filepath.IsAbs(jobPath) {
-		return fmt.Errorf("invalid job path %q", jobPath)
+func validateAgentPath(agentPath string) error {
+	if agentPath == "" || filepath.IsAbs(agentPath) {
+		return fmt.Errorf("invalid agent path %q", agentPath)
 	}
-	for _, part := range strings.Split(jobPath, string(filepath.Separator)) {
+	for _, part := range strings.Split(agentPath, string(filepath.Separator)) {
 		if part == "" || part == "." || part == ".." || strings.HasPrefix(part, ".") || filepath.Base(part) != part {
-			return fmt.Errorf("invalid job path %q", jobPath)
+			return fmt.Errorf("invalid agent path %q", agentPath)
 		}
 	}
 	return nil
 }
 
-func creatorJobArgs(creatorJob string) []string {
-	if creatorJob == "" {
+func creatorAgentArgs(creatorAgent string) []string {
+	if creatorAgent == "" {
 		return nil
 	}
-	return []string{"--creator-job", creatorJob}
+	return []string{"--creator-agent", creatorAgent}
 }

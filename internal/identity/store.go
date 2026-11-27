@@ -1,4 +1,4 @@
-// Package identity allocates persistent execution identities for nested jobs.
+// Package identity allocates persistent execution identities for nested agents.
 package identity
 
 import (
@@ -10,23 +10,24 @@ import (
 	"sync"
 	"time"
 
-	"github.com/chativy/raf/internal/job"
+	"github.com/chativy/raf/internal/agent"
 	"github.com/chativy/raf/internal/status"
 )
 
 const (
-	firstJobUID = 45000
-	uidPoolSize = 1000
+	firstAgentUID = 45000
+	uidPoolSize   = 1000
 )
 
 type Record struct {
-	Path        string     `json:"path"`
-	UID         uint32     `json:"uid"`
-	GID         uint32     `json:"gid"`
-	CreatorUID  uint32     `json:"creatorUid"`
-	CreatorJob  string     `json:"creatorJob,omitempty"`
-	CreatedAt   time.Time  `json:"createdAt"`
-	ActivatedAt *time.Time `json:"activatedAt,omitempty"`
+	Path          string     `json:"path"`
+	UID           uint32     `json:"uid"`
+	GID           uint32     `json:"gid"`
+	CreatorUID    uint32     `json:"creatorUid"`
+	CreatorAgent  string     `json:"creatorAgent,omitempty"`
+	CreatedAt     time.Time  `json:"createdAt"`
+	ActivatedAt   *time.Time `json:"activatedAt,omitempty"`
+	LegacyCreator string     `json:"creatorJob,omitempty"`
 }
 
 type state struct {
@@ -34,19 +35,19 @@ type state struct {
 }
 
 type Store struct {
-	mu       sync.Mutex
-	path     string
-	jobsRoot string
-	adminUID uint32
-	records  map[string]Record
+	mu         sync.Mutex
+	path       string
+	agentsRoot string
+	adminUID   uint32
+	records    map[string]Record
 }
 
 func Open(stateRoot string, adminUID uint32) (*Store, error) {
 	store := &Store{
-		path:     filepath.Join(stateRoot, ".reactivefuse", "identities.json"),
-		jobsRoot: filepath.Join(stateRoot, "jobs"),
-		adminUID: adminUID,
-		records:  make(map[string]Record),
+		path:       filepath.Join(stateRoot, ".reactivefuse", "identities.json"),
+		agentsRoot: filepath.Join(stateRoot, "agents"),
+		adminUID:   adminUID,
+		records:    make(map[string]Record),
 	}
 	data, err := os.ReadFile(store.path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -59,26 +60,37 @@ func Open(stateRoot string, adminUID uint32) (*Store, error) {
 	if err := json.Unmarshal(data, &saved); err != nil {
 		return nil, fmt.Errorf("decode identities: %w", err)
 	}
+	migrated := false
 	for _, record := range saved.Records {
+		if record.CreatorAgent == "" {
+			record.CreatorAgent = record.LegacyCreator
+			migrated = migrated || record.CreatorAgent != ""
+		}
+		record.LegacyCreator = ""
 		store.records[record.Path] = record
+	}
+	if migrated {
+		if err := store.save(); err != nil {
+			return nil, err
+		}
 	}
 	return store, nil
 }
 
-func (s *Store) Ensure(jobPath string, callerUID uint32) (Record, error) {
+func (s *Store) Ensure(agentPath string, callerUID uint32) (Record, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if record, exists := s.records[jobPath]; exists {
+	if record, exists := s.records[agentPath]; exists {
 		return record, nil
 	}
-	if err := job.ValidatePath(jobPath); err != nil {
+	if err := agent.ValidatePath(agentPath); err != nil {
 		return Record{}, err
 	}
-	parentPath := parentJob(jobPath)
+	parentPath := parentAgent(agentPath)
 	if !s.IsAdmin(callerUID) {
 		parent, exists := s.records[parentPath]
 		if parentPath == "" || !exists || parent.UID != callerUID {
-			return Record{}, fmt.Errorf("identity %d cannot create job %q", callerUID, jobPath)
+			return Record{}, fmt.Errorf("identity %d cannot create agent %q", callerUID, agentPath)
 		}
 	}
 
@@ -87,25 +99,25 @@ func (s *Store) Ensure(jobPath string, callerUID uint32) (Record, error) {
 		return Record{}, err
 	}
 	record := Record{
-		Path:       jobPath,
-		UID:        uid,
-		GID:        uid,
-		CreatorUID: callerUID,
-		CreatorJob: parentPath,
-		CreatedAt:  time.Now().UTC(),
+		Path:         agentPath,
+		UID:          uid,
+		GID:          uid,
+		CreatorUID:   callerUID,
+		CreatorAgent: parentPath,
+		CreatedAt:    time.Now().UTC(),
 	}
-	s.records[jobPath] = record
+	s.records[agentPath] = record
 	if err := s.save(); err != nil {
-		delete(s.records, jobPath)
+		delete(s.records, agentPath)
 		return Record{}, err
 	}
 	return record, nil
 }
 
-func (s *Store) Record(jobPath string) (Record, bool) {
+func (s *Store) Record(agentPath string) (Record, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	record, exists := s.records[jobPath]
+	record, exists := s.records[agentPath]
 	return record, exists
 }
 
@@ -135,36 +147,36 @@ func (s *Store) Records() []Record {
 	return records
 }
 
-func (s *Store) Activate(jobPath string, callerUID uint32) error {
+func (s *Store) Activate(agentPath string, callerUID uint32) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	record, exists := s.records[jobPath]
+	record, exists := s.records[agentPath]
 	if !exists {
-		return fmt.Errorf("identity for job %q does not exist", jobPath)
+		return fmt.Errorf("identity for agent %q does not exist", agentPath)
 	}
 	if !s.IsAdmin(callerUID) && callerUID != record.CreatorUID && callerUID != record.UID {
-		return fmt.Errorf("identity %d cannot activate job %q", callerUID, jobPath)
+		return fmt.Errorf("identity %d cannot activate agent %q", callerUID, agentPath)
 	}
 	now := time.Now().UTC()
 	record.ActivatedAt = &now
-	s.records[jobPath] = record
+	s.records[agentPath] = record
 	return s.save()
 }
 
-func (s *Store) CanCreate(parentJob string, callerUID uint32) bool {
+func (s *Store) CanCreate(parentAgent string, callerUID uint32) bool {
 	if s.IsAdmin(callerUID) {
 		return true
 	}
-	record, exists := s.Record(parentJob)
+	record, exists := s.Record(parentAgent)
 	return exists && record.UID == callerUID
 }
 
-func (s *Store) CanAccess(jobPath string, callerUID uint32, write bool) bool {
+func (s *Store) CanAccess(agentPath string, callerUID uint32, write bool) bool {
 	if s.IsAdmin(callerUID) {
 		return true
 	}
 	s.mu.Lock()
-	record, exists := s.records[jobPath]
+	record, exists := s.records[agentPath]
 	s.mu.Unlock()
 	if !exists {
 		return false
@@ -172,7 +184,7 @@ func (s *Store) CanAccess(jobPath string, callerUID uint32, write bool) bool {
 	if record.UID == callerUID {
 		return true
 	}
-	parentPath := parentJob(jobPath)
+	parentPath := parentAgent(agentPath)
 	if parentPath == "" {
 		return false
 	}
@@ -180,13 +192,13 @@ func (s *Store) CanAccess(jobPath string, callerUID uint32, write bool) bool {
 	if !exists || parent.UID != callerUID {
 		return false
 	}
-	if write && record.CreatorUID == callerUID && s.jobIsSetup(jobPath) {
+	if write && record.CreatorUID == callerUID && s.agentIsSetup(agentPath) {
 		return true
 	}
 	return !write
 }
 
-func (s *Store) CanTraverse(jobPath string, callerUID uint32) bool {
+func (s *Store) CanTraverse(agentPath string, callerUID uint32) bool {
 	if s.IsAdmin(callerUID) {
 		return true
 	}
@@ -194,7 +206,7 @@ func (s *Store) CanTraverse(jobPath string, callerUID uint32) bool {
 	if !exists {
 		return false
 	}
-	return jobPath == record.Path || isDescendant(jobPath, record.Path)
+	return agentPath == record.Path || isDescendant(agentPath, record.Path)
 }
 
 func (s *Store) IsAdmin(uid uint32) bool {
@@ -207,7 +219,7 @@ func (s *Store) allocateUID() (uint32, error) {
 		used[record.UID] = struct{}{}
 	}
 	for offset := uint32(0); offset < uidPoolSize; offset++ {
-		uid := firstJobUID + offset
+		uid := firstAgentUID + offset
 		if uid == s.adminUID {
 			continue
 		}
@@ -215,7 +227,7 @@ func (s *Store) allocateUID() (uint32, error) {
 			return uid, nil
 		}
 	}
-	return 0, fmt.Errorf("job identity pool is exhausted")
+	return 0, fmt.Errorf("agent identity pool is exhausted")
 }
 
 func (s *Store) save() error {
@@ -260,8 +272,8 @@ func (s *Store) save() error {
 	return os.Rename(temporaryPath, s.path)
 }
 
-func parentJob(jobPath string) string {
-	parent := filepath.Dir(jobPath)
+func parentAgent(agentPath string) string {
+	parent := filepath.Dir(agentPath)
 	if parent == "." {
 		return ""
 	}
@@ -274,7 +286,7 @@ func isDescendant(ancestor, value string) bool {
 		value[len(ancestor)] == filepath.Separator
 }
 
-func (s *Store) jobIsSetup(jobPath string) bool {
-	record, err := status.Read(job.StoragePath(s.jobsRoot, jobPath))
+func (s *Store) agentIsSetup(agentPath string) bool {
+	record, err := status.Read(agent.StoragePath(s.agentsRoot, agentPath))
 	return err == nil && record.Status == status.Setup
 }

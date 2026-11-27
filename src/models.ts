@@ -2,9 +2,9 @@
 import { createModels } from "@earendil-works/pi-ai/models";
 import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
-import type { JobConfig } from "./protocol.ts";
+import type { AgentConfig } from "./protocol.ts";
 
-export function resolveModelConfig(config: JobConfig): {
+export function resolveModelConfig(config: AgentConfig): {
   provider: string;
   modelId: string;
   baseUrl?: string;

@@ -13,35 +13,35 @@ import (
 
 type steerNode struct {
 	fs.Inode
-	jobPath string
-	control *controller
+	agentPath string
+	control   *controller
 }
 
 func (n *steerNode) Access(ctx context.Context, mask uint32) syscall.Errno {
-	if n.control.canSteer(ctx, n.jobPath) {
+	if n.control.canSteer(ctx, n.agentPath) {
 		return 0
 	}
 	return accessDenied()
 }
 
 func (n *steerNode) Getattr(ctx context.Context, handle fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
-	if !n.control.canSteer(ctx, n.jobPath) {
+	if !n.control.canSteer(ctx, n.agentPath) {
 		return accessDenied()
 	}
 	out.Attr.Mode = fuse.S_IFREG | 0o600
 	out.Attr.Size = 0
-	applyOwner(&out.Attr, n.control.owner(n.jobPath))
+	applyOwner(&out.Attr, n.control.owner(n.agentPath))
 	return 0
 }
 
 func (n *steerNode) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint32, syscall.Errno) {
-	if !n.control.canSteer(ctx, n.jobPath) {
+	if !n.control.canSteer(ctx, n.agentPath) {
 		return nil, 0, accessDenied()
 	}
 	access := flags & syscall.O_ACCMODE
 	return &steerHandle{
 		node:      n,
-		jobPath:   n.jobPath,
+		agentPath: n.agentPath,
 		control:   n.control,
 		callerUID: n.control.callerUID(ctx),
 		writable:  access == syscall.O_WRONLY || access == syscall.O_RDWR,
@@ -55,7 +55,7 @@ func (n *steerNode) Setattr(ctx context.Context, handle fs.FileHandle, input *fu
 type steerHandle struct {
 	mu        sync.Mutex
 	node      *steerNode
-	jobPath   string
+	agentPath string
 	control   *controller
 	callerUID uint32
 	writable  bool
@@ -71,7 +71,7 @@ func (h *steerHandle) Read(ctx context.Context, destination []byte, offset int64
 func (h *steerHandle) Write(ctx context.Context, data []byte, offset int64) (uint32, syscall.Errno) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if !h.writable || !h.control.identities.CanAccess(h.jobPath, h.callerUID, true) {
+	if !h.writable || !h.control.identities.CanAccess(h.agentPath, h.callerUID, true) {
 		return 0, accessDenied()
 	}
 	if offset < 0 || int64(len(data)) > int64(^uint(0)>>1)-offset {
@@ -95,7 +95,7 @@ func (h *steerHandle) Flush(ctx context.Context) syscall.Errno {
 	if !h.writable {
 		return 0
 	}
-	if !h.control.identities.CanAccess(h.jobPath, h.callerUID, true) {
+	if !h.control.identities.CanAccess(h.agentPath, h.callerUID, true) {
 		h.commitErr = accessDenied()
 		h.buffer = nil
 		return fs.ToErrno(h.commitErr)
@@ -103,7 +103,7 @@ func (h *steerHandle) Flush(ctx context.Context) syscall.Errno {
 	text := strings.TrimSpace(string(h.buffer))
 	h.buffer = nil
 	if text != "" {
-		h.commitErr = h.control.commitSteer(h.jobPath, text)
+		h.commitErr = h.control.commitSteer(h.agentPath, text)
 	}
 	if h.node != nil {
 		if errno := h.node.NotifyContent(0, 0); errno != 0 && h.commitErr == nil {
@@ -125,7 +125,7 @@ func (h *steerHandle) Fsync(ctx context.Context, flags uint32) syscall.Errno {
 func (h *steerHandle) Getattr(ctx context.Context, out *fuse.AttrOut) syscall.Errno {
 	out.Attr.Mode = fuse.S_IFREG | 0o600
 	out.Attr.Size = 0
-	applyOwner(&out.Attr, h.control.owner(h.jobPath))
+	applyOwner(&out.Attr, h.control.owner(h.agentPath))
 	return 0
 }
 

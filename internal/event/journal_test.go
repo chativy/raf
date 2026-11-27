@@ -14,7 +14,7 @@ func TestJournalAppendsCompleteEvents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := journal.Append(Steer, "job-1", "focus on tests", 501, 45000, 45000); err != nil {
+	if err := journal.Append(Steer, "agent-1", "focus on tests", 501, 45000, 45000); err != nil {
 		t.Fatal(err)
 	}
 	if err := journal.Close(); err != nil {
@@ -31,7 +31,7 @@ func TestJournalAppendsCompleteEvents(t *testing.T) {
 	if err := json.NewDecoder(bufio.NewReader(file)).Decode(&decoded); err != nil {
 		t.Fatal(err)
 	}
-	if decoded.Kind != Steer || decoded.JobID != "job-1" || decoded.Text != "focus on tests" {
+	if decoded.Kind != Steer || decoded.AgentID != "agent-1" || decoded.Text != "focus on tests" {
 		t.Fatalf("got %+v", decoded)
 	}
 	if decoded.CreatorUID != 501 || decoded.PrincipalUID != 45000 || decoded.PrincipalGID != 45000 {

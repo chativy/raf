@@ -1,10 +1,10 @@
-// Job output files are replaced atomically or appended one complete record at a time.
+// Agent output files are replaced atomically or appended one complete record at a time.
 import { appendFile, mkdir, readFile, readdir, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import type { JobConfig, JobIdentity } from "./protocol.ts";
+import type { AgentConfig, AgentIdentity } from "./protocol.ts";
 import { runStateCommand } from "./state-commands.ts";
 
-export type JobStatus = "setup" | "queued" | "running" | "waiting" | "done" | "failed" | "canceled";
+export type AgentStatus = "setup" | "queued" | "running" | "waiting" | "done" | "failed" | "canceled";
 
 export type InquiryValue = {
   readonly type: "inquiry";
@@ -15,32 +15,32 @@ export type InquiryValue = {
 };
 
 export class StateFiles {
-  readonly #jobDir: string;
-  readonly #identity: JobIdentity;
-  readonly #config: JobConfig | undefined;
+  readonly #agentDir: string;
+  readonly #identity: AgentIdentity;
+  readonly #config: AgentConfig | undefined;
   #queue: Promise<unknown> = Promise.resolve();
 
-  constructor(jobDir: string, identity: JobIdentity, config?: JobConfig) {
-    this.#jobDir = jobDir;
+  constructor(agentDir: string, identity: AgentIdentity, config?: AgentConfig) {
+    this.#agentDir = agentDir;
     this.#identity = identity;
     this.#config = config;
   }
 
   appendResponse(value: unknown): Promise<void> {
     return this.#serialize(async () => {
-      await appendFile(join(this.#jobDir, "response.jsonl"), `${JSON.stringify(value)}\n`);
+      await appendFile(join(this.#agentDir, "response.jsonl"), `${JSON.stringify(value)}\n`);
     });
   }
 
   writeResponse(text: string): Promise<void> {
     return this.#serialize(async () => {
-      await replaceFile(join(this.#jobDir, "response.md"), text);
+      await replaceFile(join(this.#agentDir, "response.md"), text);
     });
   }
 
-  writeStatus(status: JobStatus, reason: string): Promise<void> {
+  writeStatus(status: AgentStatus, reason: string): Promise<void> {
     return this.#serialize(async () => {
-      const previous = await readStatus(join(this.#jobDir, "status.json"));
+      const previous = await readStatus(join(this.#agentDir, "status.json"));
       const value = {
         status,
         reason,
@@ -49,11 +49,11 @@ export class StateFiles {
         creatorUid: this.#identity.creatorUid,
         updatedAt: new Date().toISOString(),
       };
-      await replaceFile(join(this.#jobDir, "status.json"), `${JSON.stringify(value, null, 2)}\n`);
+      await replaceFile(join(this.#agentDir, "status.json"), `${JSON.stringify(value, null, 2)}\n`);
       if (previous !== status) {
         await runStateCommand({
-          jobId: this.#identity.path,
-          jobDir: this.#jobDir,
+          agentId: this.#identity.path,
+          agentDir: this.#agentDir,
           config: this.#config,
           previous,
           status,
@@ -65,14 +65,14 @@ export class StateFiles {
 
   writeDone(value: unknown): Promise<void> {
     return this.#serialize(async () => {
-      await replaceFile(join(this.#jobDir, "done"), `${JSON.stringify(value, null, 2)}\n`);
+      await replaceFile(join(this.#agentDir, "done"), `${JSON.stringify(value, null, 2)}\n`);
     });
   }
 
   removeDone(): Promise<void> {
     return this.#serialize(async () => {
       try {
-        await unlink(join(this.#jobDir, "done"));
+        await unlink(join(this.#agentDir, "done"));
       } catch (error) {
         if (!isMissing(error)) throw error;
       }
@@ -81,13 +81,13 @@ export class StateFiles {
 
   restoreInquiry(value: InquiryValue): Promise<void> {
     return this.#serialize(async () => {
-      await replaceFile(join(this.#jobDir, "inquiry"), inquiryText(value));
+      await replaceFile(join(this.#agentDir, "inquiry"), inquiryText(value));
     });
   }
 
   writeInquiry(value: InquiryValue): Promise<boolean> {
     return this.#serialize(async () => {
-      const path = join(this.#jobDir, "inquiry");
+      const path = join(this.#agentDir, "inquiry");
       const existing = await readFile(path, "utf8").catch((error: unknown) => {
         if (isMissing(error)) return undefined;
         throw error;
@@ -109,7 +109,7 @@ export class StateFiles {
 
   async readLatestInquiry(): Promise<InquiryValue | undefined> {
     const candidates: InquiryValue[] = [];
-    const current = parseJson(await readFile(join(this.#jobDir, "inquiry"), "utf8").catch(() => ""));
+    const current = parseJson(await readFile(join(this.#agentDir, "inquiry"), "utf8").catch(() => ""));
     const currentInquiry = asInquiry(current);
     if (currentInquiry !== undefined) candidates.push(currentInquiry);
 
@@ -117,10 +117,10 @@ export class StateFiles {
     if (responseValue !== undefined) candidates.push(responseValue);
 
     try {
-      const entries = await readdir(join(this.#jobDir, "inquiries"));
+      const entries = await readdir(join(this.#agentDir, "inquiries"));
       for (const entry of entries) {
         if (!entry.endsWith(".json")) continue;
-        const value = asInquiry(parseJson(await readFile(join(this.#jobDir, "inquiries", entry), "utf8")));
+        const value = asInquiry(parseJson(await readFile(join(this.#agentDir, "inquiries", entry), "utf8")));
         if (value !== undefined) candidates.push(value);
       }
     } catch (error) {
@@ -130,8 +130,8 @@ export class StateFiles {
     return candidates[0];
   }
 
-  readStatus(): Promise<JobStatus | undefined> {
-    return readStatus(join(this.#jobDir, "status.json"));
+  readStatus(): Promise<AgentStatus | undefined> {
+    return readStatus(join(this.#agentDir, "status.json"));
   }
 
   async #lastInquiryId(): Promise<string | undefined> {
@@ -141,7 +141,7 @@ export class StateFiles {
   async #hasInquiryAnswer(inquiryId: string): Promise<boolean> {
     let contents: string;
     try {
-      contents = await readFile(join(this.#jobDir, "response.jsonl"), "utf8");
+      contents = await readFile(join(this.#agentDir, "response.jsonl"), "utf8");
     } catch (error) {
       if (isMissing(error)) return false;
       throw error;
@@ -162,7 +162,7 @@ export class StateFiles {
   async #lastInquiry(): Promise<InquiryValue | undefined> {
     let lines: string[];
     try {
-      lines = (await readFile(join(this.#jobDir, "response.jsonl"), "utf8")).split("\n");
+      lines = (await readFile(join(this.#agentDir, "response.jsonl"), "utf8")).split("\n");
     } catch (error) {
       if (isMissing(error)) return undefined;
       throw error;
@@ -187,7 +187,7 @@ function isMissing(error: unknown): boolean {
   return error instanceof Error && "code" in error && error.code === "ENOENT";
 }
 
-async function readStatus(path: string): Promise<JobStatus | undefined> {
+async function readStatus(path: string): Promise<AgentStatus | undefined> {
   let contents: string;
   try {
     contents = await readFile(path, "utf8");
@@ -197,7 +197,7 @@ async function readStatus(path: string): Promise<JobStatus | undefined> {
   }
   try {
     const value = JSON.parse(contents) as { readonly status?: unknown };
-    return typeof value.status === "string" ? (value.status as JobStatus) : undefined;
+    return typeof value.status === "string" ? (value.status as AgentStatus) : undefined;
   } catch {
     return undefined;
   }

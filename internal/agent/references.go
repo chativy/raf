@@ -1,4 +1,4 @@
-package job
+package agent
 
 import (
 	"fmt"
@@ -69,11 +69,11 @@ func ResolveReference(root, reference string) (string, error) {
 
 	rootPath, err := filepath.EvalSymlinks(root)
 	if err != nil {
-		return "", fmt.Errorf("resolve job root: %w", err)
+		return "", fmt.Errorf("resolve agent root: %w", err)
 	}
 	rootPath, err = filepath.Abs(rootPath)
 	if err != nil {
-		return "", fmt.Errorf("absolute job root: %w", err)
+		return "", fmt.Errorf("absolute agent root: %w", err)
 	}
 
 	candidate, err := filepath.Abs(filepath.Join(rootPath, filepath.Clean(reference)))
@@ -89,7 +89,7 @@ func ResolveReference(root, reference string) (string, error) {
 		return "", fmt.Errorf("compare reference root: %w", err)
 	}
 	if relative == "." || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
-		return "", fmt.Errorf("reference %q escapes the job root", reference)
+		return "", fmt.Errorf("reference %q escapes the agent root", reference)
 	}
 	return candidate, nil
 }

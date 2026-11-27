@@ -1,4 +1,4 @@
-// Package overlay combines a read-only lower tree with a job-local upper tree.
+// Package overlay combines a read-only lower tree with an agent-local upper tree.
 package overlay
 
 import (

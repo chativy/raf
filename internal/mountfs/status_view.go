@@ -1,4 +1,4 @@
-// The status view groups canonical jobs into read-only nested status trees.
+// The status view groups canonical agents into read-only nested status trees.
 package mountfs
 
 import (
@@ -9,8 +9,8 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/chativy/raf/internal/agent"
 	"github.com/chativy/raf/internal/identity"
-	"github.com/chativy/raf/internal/job"
 	"github.com/chativy/raf/internal/status"
 	"github.com/hanwen/go-fuse/v3/fs"
 	"github.com/hanwen/go-fuse/v3/fuse"
@@ -67,7 +67,7 @@ type statusDirectoryNode struct {
 }
 
 func (n *statusDirectoryNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
-	if name == ".job" {
+	if name == ".agent" {
 		if n.prefix == "" || !n.visible(ctx, n.prefix) {
 			return nil, syscall.ENOENT
 		}
@@ -76,7 +76,7 @@ func (n *statusDirectoryNode) Lookup(ctx context.Context, name string, out *fuse
 		out.Attr.Size = uint64(len(target))
 		return n.NewInode(ctx, &linkNode{target: target}, fs.StableAttr{Mode: fuse.S_IFLNK}), 0
 	}
-	if err := job.ValidateID(name); err != nil {
+	if err := agent.ValidateID(name); err != nil {
 		return nil, syscall.ENOENT
 	}
 	prefix := name
@@ -94,9 +94,9 @@ func (n *statusDirectoryNode) Lookup(ctx context.Context, name string, out *fuse
 func (n *statusDirectoryNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
 	names := make(map[string]struct{})
 	if n.prefix != "" && n.visible(ctx, n.prefix) {
-		names[".job"] = struct{}{}
+		names[".agent"] = struct{}{}
 	}
-	for _, record := range n.visibleJobs(ctx) {
+	for _, record := range n.visibleAgents(ctx) {
 		if n.prefix != "" && !strings.HasPrefix(record.Path, n.prefix+string(filepath.Separator)) {
 			continue
 		}
@@ -110,7 +110,7 @@ func (n *statusDirectoryNode) Readdir(ctx context.Context) (fs.DirStream, syscal
 	result := make([]fuse.DirEntry, 0, len(names))
 	for name := range names {
 		mode := uint32(fuse.S_IFDIR | 0o555)
-		if name == ".job" {
+		if name == ".agent" {
 			mode = fuse.S_IFLNK | 0o777
 		}
 		result = append(result, fuse.DirEntry{Name: name, Mode: mode})
@@ -121,17 +121,17 @@ func (n *statusDirectoryNode) Readdir(ctx context.Context) (fs.DirStream, syscal
 	return fs.NewListDirStream(result), 0
 }
 
-func (n *statusDirectoryNode) visible(ctx context.Context, jobPath string) bool {
-	jobDir := job.StoragePath(n.control.jobsRoot, jobPath)
-	if info, err := os.Stat(jobDir); err != nil || !info.IsDir() {
+func (n *statusDirectoryNode) visible(ctx context.Context, agentPath string) bool {
+	agentDir := agent.StoragePath(n.control.agentsRoot, agentPath)
+	if info, err := os.Stat(agentDir); err != nil || !info.IsDir() {
 		return false
 	}
-	record, err := status.Read(jobDir)
-	return err == nil && record.Status == n.value && n.control.authorized(ctx, jobPath, false)
+	record, err := status.Read(agentDir)
+	return err == nil && record.Status == n.value && n.control.authorized(ctx, agentPath, false)
 }
 
 func (n *statusDirectoryNode) hasVisibleDescendant(ctx context.Context, prefix string) bool {
-	for _, record := range n.visibleJobs(ctx) {
+	for _, record := range n.visibleAgents(ctx) {
 		if record.Path == prefix || strings.HasPrefix(record.Path, prefix+string(filepath.Separator)) {
 			return true
 		}
@@ -139,7 +139,7 @@ func (n *statusDirectoryNode) hasVisibleDescendant(ctx context.Context, prefix s
 	return false
 }
 
-func (n *statusDirectoryNode) visibleJobs(ctx context.Context) []identity.Record {
+func (n *statusDirectoryNode) visibleAgents(ctx context.Context) []identity.Record {
 	records := n.control.identities.Records()
 	result := make([]identity.Record, 0, len(records))
 	for _, record := range records {
@@ -150,12 +150,12 @@ func (n *statusDirectoryNode) visibleJobs(ctx context.Context) []identity.Record
 	return result
 }
 
-func (n *statusDirectoryNode) linkTarget(jobPath string) string {
+func (n *statusDirectoryNode) linkTarget(agentPath string) string {
 	depth := 2
 	if n.prefix != "" {
 		depth += len(strings.Split(n.prefix, string(filepath.Separator)))
 	}
-	return strings.Repeat("../", depth) + filepath.Join("jobs", job.StorageRelative(jobPath))
+	return strings.Repeat("../", depth) + filepath.Join("agents", agent.StorageRelative(agentPath))
 }
 
 func (n *statusDirectoryNode) Create(context.Context, string, uint32, uint32, *fuse.EntryOut) (*fs.Inode, fs.FileHandle, uint32, syscall.Errno) {

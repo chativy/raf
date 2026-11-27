@@ -6,23 +6,23 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/chativy/raf/internal/job"
+	"github.com/chativy/raf/internal/agent"
 )
 
-func (s *Store) Adopt(jobPath, path string) error {
+func (s *Store) Adopt(agentPath, path string) error {
 	if os.Geteuid() != 0 {
 		return nil
 	}
-	record, exists := s.Record(jobPath)
+	record, exists := s.Record(agentPath)
 	if !exists {
 		return nil
 	}
-	childJobs := filepath.Join(job.StoragePath(s.jobsRoot, jobPath), job.SubjobsDirName)
+	childAgents := filepath.Join(agent.StoragePath(s.agentsRoot, agentPath), agent.SubagentsDirName)
 	return filepath.WalkDir(path, func(current string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
-		if current == childJobs {
+		if current == childAgents {
 			return filepath.SkipDir
 		}
 		return os.Lchown(current, int(record.UID), int(record.GID))

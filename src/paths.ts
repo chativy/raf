@@ -1,19 +1,19 @@
-// Canonical paths shared by bridge, workers, and mounted job views.
+// Canonical paths shared by bridge, workers, and mounted agent views.
 import { join } from "node:path";
 
-export function storageRelative(jobId: string): string {
-  const parts = jobId.split("/");
-  return parts.flatMap((part, index) => (index === 0 ? [part] : ["jobs", part])).join("/");
+export function storageRelative(agentId: string): string {
+  const parts = agentId.split("/");
+  return parts.flatMap((part, index) => (index === 0 ? [part] : ["agents", part])).join("/");
 }
 
-export function mountedJobDir(mountRoot: string, jobId: string): string {
-  return join(mountRoot, "jobs", storageRelative(jobId));
+export function mountedAgentDir(mountRoot: string, agentId: string): string {
+  return join(mountRoot, "agents", storageRelative(agentId));
 }
 
-export function backingJobDir(stateRoot: string, jobId: string): string {
-  return join(stateRoot, "jobs", storageRelative(jobId));
+export function backingAgentDir(stateRoot: string, agentId: string): string {
+  return join(stateRoot, "agents", storageRelative(agentId));
 }
 
-export function sessionDir(stateRoot: string, jobId: string): string {
-  return join(stateRoot, ".reactivefuse", "sessions", storageRelative(jobId));
+export function sessionDir(stateRoot: string, agentId: string): string {
+  return join(stateRoot, ".reactivefuse", "sessions", storageRelative(agentId));
 }

@@ -4,8 +4,8 @@ Status: filesystem, nested identities, and Pi Durable bridge core implemented
 
 ## Product
 
-ReactiveFuse exposes a filesystem-driven job interface backed by Pi Durable.
-A user prepares a job directory, writes a prompt, watches response files, steers
+ReactiveFuse exposes a filesystem-driven agent interface backed by Pi Durable.
+A user prepares an agent directory, writes a prompt, watches response files, steers
 the running agent, and answers inquiries using filesystem operations.
 
 The Go daemon owns the filesystem and event journal. A TypeScript bridge owns Pi
@@ -16,12 +16,12 @@ absent, and stale mountpoints; stale FSKit mounts are force-unmounted before
 recreation. The shutdown finalizer stops the bridge, stops the mount daemon, and
 force-unmounts any remaining mount.
 
-## Job Layout
+## Agent Layout
 
 ```text
 mount/
-├── jobs/
-│   └── job-001/
+├── agents/
+│   └── agent-001/
 │       ├── .template
 │       ├── config.json
 │       ├── prompt
@@ -32,11 +32,11 @@ mount/
 │       ├── upper/
 │       ├── status.json
 │       ├── done
-│       └── jobs/
+│       └── agents/
 │           └── child-001/
 │               ├── config.json
 │               ├── prompt
-│               └── jobs/
+│               └── agents/
 └── by-status/
     ├── setup/
     ├── queued/
@@ -47,27 +47,27 @@ mount/
     └── canceled/
 ```
 
-`jobs/<job-id>` is the canonical path. `by-status` is a read-only logical view.
-Each job appears under exactly one current status. The status view must not be
-used as the Agent's cwd.
+`agents/<agent-id>` is the canonical path. `by-status` is a read-only logical view.
+Each agent appears under exactly one current status. The status view must not be
+used as the agent's cwd.
 
-Job identity is hierarchical. A child stored as
-`jobs/actual/jobs/child-001` has the semantic path `actual/child-001` in
-events and status views. The reserved `jobs/` directory is outside the
+Agent identity is hierarchical. A child stored as
+`agents/actual/agents/child-001` has the semantic path `actual/child-001` in
+events and status views. The reserved `agents/` directory is outside the
 working overlay.
 
 ## Execution Identity
 
-Each job receives a persistent UID/GID from the configured pool, currently
+Each agent receives a persistent UID/GID from the configured pool, currently
 `45000-45999`. Allocations live in
 `<state-root>/.reactivefuse/identities.json`. The development default state root
 is `.reactivestate/`.
 
 Creation permission and ownership are separate:
 
-- A user can create a top-level job or a nested administrative job.
-- A parent job can create only its direct children.
-- The new execution identity owns the job from creation.
+- A user can create a top-level agent or a nested administrative agent.
+- A parent agent can create only its direct children.
+- The new execution identity owns the agent from creation.
 - The creator receives provisioning write access while status is `setup`.
 - `prompt` close changes status to `queued`, activates the identity, and
   revokes creator write access.
@@ -77,8 +77,8 @@ Creation permission and ownership are separate:
 
 The bridge launches workloads through the installed setuid
 `/usr/local/libexec/reactivefuse-exec`. The helper accepts no arbitrary command:
-it derives the job path from state, validates the identity range, prepares the
-job session, and starts the trusted worker with the allocated UID/GID. The
+it derives the agent path from state, validates the identity range, prepares the
+agent session, and starts the trusted worker with the allocated UID/GID. The
 macFUSE daemon and bridge always run as the normal user.
 
 FSKit currently mounts with `noowners`. The daemon returns the allocated UID
@@ -112,38 +112,38 @@ records the authoritative owner and creator identities.
 }
 ```
 
-`.template` is a job-local bootstrap file. Its trimmed, non-empty contents
-select the lower directory. The logical job config resolves from
+`.template` is an agent-local bootstrap file. Its trimmed, non-empty contents
+select the lower directory. The logical agent config resolves from
 `upper/config.json` first and the template second. A template may omit
-`config.json`, in which case the user creates it in the job root. An empty file
-uses the job-local working set, where user-created files and config live
+`config.json`, in which case the user creates it in the agent root. An empty file
+uses the agent-local working set, where user-created files and config live
 directly in `upper/`.
 
 If no config exists, the worker uses defaults and resolves the model from
 `REACTIVEFUSE_MODEL_*` or `ANTHROPIC_MODEL`. A non-empty `prompt` in the
-selected template is copied to the job root and committed when `.template`
+selected template is copied to the agent root and committed when `.template`
 closes.
 
 `model.baseUrl` selects an Anthropic-compatible endpoint. `model.authToken`
 supplies Bearer authentication ahead of `model.apiKey` and ambient
-credentials. The file is visible to the job agent, so environment credentials
+credentials. The file is visible to the agent, so environment credentials
 remain preferable for secrets.
 
-The lower directory is read-only. The current job receives a writable upper
-layer and the job directory itself is the merged view. `~/` is expanded before
+The lower directory is read-only. The current agent receives a writable upper
+layer and the agent directory itself is the merged view. `~/` is expanded before
 resolution. If the lower tree contains the state root or mount point, those
 runtime paths are excluded from lookup, listing, copy-up, creation, and rename.
 A template inside either runtime path is rejected.
 
-Creating a job leaves `.template` empty and starts in the standalone working
+Creating an agent leaves `.template` empty and starts in the standalone working
 set mode.
 
-The filesystem exposes the job directory as a live overlay. Reads fall through
+The filesystem exposes the agent directory as a live overlay. Reads fall through
 to lower; writes copy the affected path into upper. Deletions create whiteout
 markers in upper instead of modifying lower.
 
 After a status transition, the command configured under `stateCommands[target]`
-runs with the job directory as cwd. It receives the standard state arguments
+runs with the agent directory as cwd. It receives the standard state arguments
 and matching `REACTIVEFUSE_*` environment variables.
 
 The cached overlay records the `.template` bootstrap and effective config
@@ -166,7 +166,7 @@ open/write
 ```
 
 The prompt remains readable after the run starts. A prompt close is idempotent
-by job ID, content hash, and run ID.
+by agent ID, content hash, and run ID.
 
 ### steer
 
@@ -192,7 +192,7 @@ flush; after that, `stat` reports zero and reads return EOF.
 
 ### inquiry answers
 
-The job-level `inquiry` file is visible only during an inquiry wait. Rewriting
+The agent-level `inquiry` file is visible only during an inquiry wait. Rewriting
 it with JSON passes the parsed JSON value to the tool; other content is wrapped
 as `{"text": "<contents>"}`. Every question and answer is recorded in
 `response.jsonl`, and the inquiry file is hidden again after the wait ends.
@@ -217,12 +217,12 @@ User-visible statuses:
 Detailed waiting reasons live in `status.json` and do not create additional
 top-level folders.
 
-Status views preserve the job hierarchy. Each job node is a directory whose
-`.job` entry links to the canonical job:
+Status views preserve the agent hierarchy. Each agent node is a directory whose
+`.agent` entry links to the canonical agent:
 
 ```text
-by-status/queued/actual/child-001/.job
-→ ../../../../jobs/actual/jobs/child-001
+by-status/queued/actual/child-001/.agent
+→ ../../../../agents/actual/agents/child-001
 ```
 
 Only the owning identity, its creator while provisioning, its parent for
@@ -230,11 +230,11 @@ read-only access, and the administrator can see the node.
 
 ## Trigger Rules
 
-- File creation alone does not start a job.
+- File creation alone does not start an agent.
 - `prompt` starts on final write-close after all explicit `@path` references
   validate.
-- A generic `@path` resolves only inside the job or its configured lower view.
-- A missing or ambiguous attachment leaves the job in `queued`; the host never
+- A generic `@path` resolves only inside the agent or its configured lower view.
+- A missing or ambiguous attachment leaves the agent in `queued`; the host never
   guesses silently.
 - The agent may use the shell tool to resolve an unqualified filename mentioned
   in prose.
@@ -245,8 +245,8 @@ read-only access, and the administrator can see the node.
 
 ```text
 lower: directory named by `.template` (read-only)
-upper: jobs/<job-id>/upper
-view:  jobs/<job-id>
+upper: agents/<agent-id>/upper
+view:  agents/<agent-id>
 ```
 
 Required operations:
@@ -262,9 +262,9 @@ Control files remain outside the overlay and are hidden from the agent.
 
 ## Tools and Pi Durable
 
-Each job is a Pi Durable conversation. The prompt creates the primary run.
+Each agent is a Pi Durable conversation. The prompt creates the primary run.
 
-- Server tools execute in `ToolTask` with `cwd=jobs/<id>`.
+- Server tools execute in `ToolTask` with `cwd=agents/<id>`.
 - Client tools park on typed signals.
 - Client results contain artifact IDs, not large binary values.
 - Server and client executor endpoints default to built-in implementations.
@@ -274,7 +274,7 @@ Each job is a Pi Durable conversation. The prompt creates the primary run.
 
 The TypeScript bridge owns a durable cursor over
 `.reactivefuse/events.jsonl`. A complete JSONL record is acknowledged only after
-its event is dispatched. Each active job has one persistent worker process
+its event is dispatched. Each active agent has one persistent worker process
 speaking JSON lines over stdin/stdout.
 
 `npm run up` supervises the Go mount and TypeScript bridge as one process tree.
@@ -285,7 +285,7 @@ It creates the runtime directories and shuts both children down together.
 - `LiveDoc` updates `response.md`; committed tool start, status, and end records
   append to `response.jsonl`.
 - Settled submissions append answers and write `done` when all active work ends.
-- `ask_user` writes the job-level `inquiry`, records the question in
+- `ask_user` writes the agent-level `inquiry`, records the question in
   `response.jsonl`, parks on a typed Durable signal, and wakes when the inquiry
   is answered.
 - Workers are launched through `reactivefuse-exec` when a privileged launch path
@@ -293,8 +293,8 @@ It creates the runtime directories and shuts both children down together.
 
 ## Skills
 
-System skills come from `~/.pi/skills` and `REACTIVEFUSE_SYSTEM_SKILLS`; job
-skills come from `skills/**/SKILL.md` in the job view. The default policy
+System skills come from `~/.pi/skills` and `REACTIVEFUSE_SYSTEM_SKILLS`; agent
+skills come from `skills/**/SKILL.md` in the agent view. The default policy
 combines both sources. The system prompt lists each source, name, description,
 and path; the agent reads the matching file with the normal `read` tool when
 needed.
@@ -323,11 +323,11 @@ needed.
 ## Implementation Phases
 
 1. Complete: configuration, status model, control buffers, reference parsing
-2. Complete: job preparation and isolated upper workspace
+2. Complete: agent preparation and isolated upper workspace
 3. Complete: FSKit mount and close-triggered prompt/steer events
 4. Complete: logical `by-status` views in the FUSE namespace
 5. Complete: live lower/upper overlay with copy-up and whiteouts
-6. Complete: nested jobs, execution identities, provisioning revocation
+6. Complete: nested agents, execution identities, provisioning revocation
 7. Complete: Pi Durable bridge, prompt/steer routing, inquiry answers, done output
 8. Next: privileged end-to-end launch validation and client/server tool routing
 9. Then: artifacts, image processors, and recovery failure injection
@@ -335,15 +335,15 @@ needed.
 ## Filesystem Slice Acceptance
 
 - `.template` contents resolve safely.
-- `.template` directory contents appear through the merged job view.
-- Modifying the job workspace does not modify the configured lower directory.
+- `.template` directory contents appear through the merged agent view.
+- Modifying the agent workspace does not modify the configured lower directory.
 - Copy-up changes only upper; deletion uses a whiteout.
 - status records are written atomically.
-- status aliases expose jobs under their current status.
+- status aliases expose agents under their current status.
 - explicit `@path` references are parsed without claiming ownership of arbitrary
   prose paths.
 - prompt and steer commit only after writer close.
 - steer retains no contents; cached write data is invalidated after close.
-- user-created and parent-created jobs allocate distinct execution identities.
+- user-created and parent-created agents allocate distinct execution identities.
 - creator write access is revoked when the prompt is committed.
-- nested jobs appear under their semantic paths in events and status views.
+- nested agents appear under their semantic paths in events and status views.

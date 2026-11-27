@@ -1,12 +1,12 @@
-// Job skills are discovered from skills/**/SKILL.md and advertised to the agent by path.
+// Agent skills are discovered from skills/**/SKILL.md and advertised to the agent by path.
 import { readdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, delimiter, join, relative, sep } from "node:path";
 
-export type SkillsMode = "all" | "job-only" | "system-only";
+export type SkillsMode = "all" | "agent-only" | "system-only";
 
-export type JobSkill = {
-  readonly source: "system" | "job";
+export type AgentSkill = {
+  readonly source: "system" | "agent";
   readonly name: string;
   readonly description: string;
   readonly path: string;
@@ -16,21 +16,21 @@ const maxDepth = 5;
 const maxDescriptionLength = 200;
 
 export async function discoverSkills(
-  jobDir: string,
+  agentDir: string,
   mode: SkillsMode = "all",
   systemRoots: readonly string[] = defaultSystemSkillRoots(),
-): Promise<readonly JobSkill[]> {
-  const skills: JobSkill[] = [];
+): Promise<readonly AgentSkill[]> {
+  const skills: AgentSkill[] = [];
   if (mode === "all" || mode === "system-only") {
     for (const root of systemRoots) {
       await walkSkills(root, (path) => path, "system", false, 0, skills);
     }
   }
-  if (mode === "all" || mode === "job-only") {
+  if (mode === "all" || mode === "agent-only") {
     await walkSkills(
-      join(jobDir, "skills"),
-      (path) => relative(jobDir, path).split(sep).join("/"),
-      "job",
+      join(agentDir, "skills"),
+      (path) => relative(agentDir, path).split(sep).join("/"),
+      "agent",
       true,
       0,
       skills,
@@ -44,10 +44,10 @@ export async function discoverSkills(
   );
 }
 
-export function skillPrompt(skills: readonly JobSkill[]): string {
+export function skillPrompt(skills: readonly AgentSkill[]): string {
   return [
     "Available skills. When a task matches a skill, read its SKILL.md with the read tool before acting.",
-    "System skill paths may be outside the job directory; reading an advertised system SKILL.md is allowed.",
+    "System skill paths may be outside the agent directory; reading an advertised system SKILL.md is allowed.",
     ...skills.map(
       (skill) => `- [${skill.source}] ${skill.name}: ${skill.description} (read ${skill.path})`,
     ),
@@ -57,10 +57,10 @@ export function skillPrompt(skills: readonly JobSkill[]): string {
 async function walkSkills(
   directory: string,
   displayPath: (path: string) => string,
-  source: "system" | "job",
+  source: "system" | "agent",
   skipHidden: boolean,
   depth: number,
-  skills: JobSkill[],
+  skills: AgentSkill[],
 ): Promise<void> {
   if (depth > maxDepth) return;
   const entries = await readdir(directory, { withFileTypes: true }).catch((error: unknown) => {

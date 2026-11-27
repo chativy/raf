@@ -1,4 +1,4 @@
-// Job nodes expose control files and the per-job overlay namespace.
+// Agent nodes expose control files and the per-agent overlay namespace.
 package mountfs
 
 import (
@@ -9,35 +9,35 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/chativy/raf/internal/job"
+	"github.com/chativy/raf/internal/agent"
 	"github.com/chativy/raf/internal/overlay"
 	"github.com/hanwen/go-fuse/v3/fs"
 	"github.com/hanwen/go-fuse/v3/fuse"
 )
 
-type jobNode struct {
+type agentNode struct {
 	*fs.LoopbackNode
-	jobPath string
-	jobDir  string
+	agentPath string
+	agentDir  string
+	control   *controller
+}
+
+type agentsRootNode struct {
+	*fs.LoopbackNode
 	control *controller
 }
 
-type jobsRootNode struct {
-	*fs.LoopbackNode
-	control *controller
-}
-
-type subjobsNode struct {
+type subagentsNode struct {
 	*fs.LoopbackNode
 	parentPath string
 	control    *controller
 }
 
-func isReservedJobName(name string) bool {
+func isReservedAgentName(name string) bool {
 	switch name {
-	case job.ConfigFileName, job.TemplateFileName, job.PromptFileName, job.SteerFileName, job.InquiryFileName,
-		job.StatusFileName, job.DoneFileName, job.ResponseFileName, job.FinalResponseFileName,
-		job.SubjobsDirName, job.EmptyLowerDirName, job.UpperDirName, job.WorkDirName, job.InquiriesDirName, job.AnswersDirName:
+	case agent.ConfigFileName, agent.TemplateFileName, agent.PromptFileName, agent.SteerFileName, agent.InquiryFileName,
+		agent.StatusFileName, agent.DoneFileName, agent.ResponseFileName, agent.FinalResponseFileName,
+		agent.SubagentsDirName, agent.EmptyLowerDirName, agent.UpperDirName, agent.WorkDirName, agent.InquiriesDirName, agent.AnswersDirName:
 		return true
 	default:
 		return false
@@ -49,15 +49,15 @@ func isControlTemporaryName(name string) bool {
 		return false
 	}
 	for _, prefix := range []string{
-		job.ConfigFileName,
-		job.TemplateFileName,
-		job.PromptFileName,
-		job.SteerFileName,
-		job.InquiryFileName,
-		job.StatusFileName,
-		job.DoneFileName,
-		job.ResponseFileName,
-		job.FinalResponseFileName,
+		agent.ConfigFileName,
+		agent.TemplateFileName,
+		agent.PromptFileName,
+		agent.SteerFileName,
+		agent.InquiryFileName,
+		agent.StatusFileName,
+		agent.DoneFileName,
+		agent.ResponseFileName,
+		agent.FinalResponseFileName,
 	} {
 		if name == prefix+"~" || strings.HasPrefix(name, prefix+".") {
 			return true
@@ -67,18 +67,18 @@ func isControlTemporaryName(name string) bool {
 }
 
 func isConfigTemporaryName(name string) bool {
-	return name == job.ConfigFileName+"~" || strings.HasPrefix(name, job.ConfigFileName+".")
+	return name == agent.ConfigFileName+"~" || strings.HasPrefix(name, agent.ConfigFileName+".")
 }
 
-func (n *jobsRootNode) createJob(ctx context.Context, parentPath, name string, mode uint32, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
-	return createJobAt(ctx, &n.Inode, n.RootData, n.control, parentPath, name, mode, out)
+func (n *agentsRootNode) createAgent(ctx context.Context, parentPath, name string, mode uint32, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
+	return createAgentAt(ctx, &n.Inode, n.RootData, n.control, parentPath, name, mode, out)
 }
 
-func (n *subjobsNode) createJob(ctx context.Context, parentPath, name string, mode uint32, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
-	return createJobAt(ctx, &n.Inode, n.RootData, n.control, parentPath, name, mode, out)
+func (n *subagentsNode) createAgent(ctx context.Context, parentPath, name string, mode uint32, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
+	return createAgentAt(ctx, &n.Inode, n.RootData, n.control, parentPath, name, mode, out)
 }
 
-func createJobAt(
+func createAgentAt(
 	ctx context.Context,
 	parent *fs.Inode,
 	rootData *fs.LoopbackRoot,
@@ -88,16 +88,16 @@ func createJobAt(
 	mode uint32,
 	out *fuse.EntryOut,
 ) (*fs.Inode, syscall.Errno) {
-	jobPath := name
+	agentPath := name
 	if parentPath != "" {
-		jobPath = filepath.Join(parentPath, name)
+		agentPath = filepath.Join(parentPath, name)
 	}
 	callerUID := control.callerUID(ctx)
-	if _, err := control.identities.Ensure(jobPath, callerUID); err != nil {
+	if _, err := control.identities.Ensure(agentPath, callerUID); err != nil {
 		return nil, fs.ToErrno(err)
 	}
-	finalDir := job.StoragePath(control.jobsRoot, jobPath)
-	temporary, err := os.MkdirTemp(filepath.Dir(finalDir), ".job-*")
+	finalDir := agent.StoragePath(control.agentsRoot, agentPath)
+	temporary, err := os.MkdirTemp(filepath.Dir(finalDir), ".agent-*")
 	if err != nil {
 		return nil, fs.ToErrno(err)
 	}
@@ -110,7 +110,7 @@ func createJobAt(
 	if err := os.Chmod(temporary, os.FileMode(mode).Perm()); err != nil {
 		return nil, fs.ToErrno(err)
 	}
-	if err := control.populateNewJob(temporary, jobPath); err != nil {
+	if err := control.populateNewAgent(temporary, agentPath); err != nil {
 		return nil, fs.ToErrno(err)
 	}
 	if err := os.Rename(temporary, finalDir); err != nil {
@@ -122,18 +122,18 @@ func createJobAt(
 		return nil, fs.ToErrno(err)
 	}
 	setEntry(out, info)
-	applyOwner(&out.Attr, control.owner(jobPath))
-	child := &jobNode{
+	applyOwner(&out.Attr, control.owner(agentPath))
+	child := &agentNode{
 		LoopbackNode: &fs.LoopbackNode{RootData: rootData},
-		jobPath:      jobPath,
-		jobDir:       finalDir,
+		agentPath:    agentPath,
+		agentDir:     finalDir,
 		control:      control,
 	}
 	inode := parent.NewInode(ctx, child, fs.StableAttr{Mode: posixMode(info.Mode())})
 	return inode, 0
 }
 
-func (n *jobsRootNode) Access(ctx context.Context, mask uint32) syscall.Errno {
+func (n *agentsRootNode) Access(ctx context.Context, mask uint32) syscall.Errno {
 	if n.control.identities.CanCreate("", n.control.callerUID(ctx)) {
 		return 0
 	}
@@ -143,8 +143,8 @@ func (n *jobsRootNode) Access(ctx context.Context, mask uint32) syscall.Errno {
 	return accessDenied()
 }
 
-func (n *jobsRootNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
-	if err := job.ValidateID(name); err != nil {
+func (n *agentsRootNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
+	if err := agent.ValidateID(name); err != nil {
 		return nil, syscall.ENOENT
 	}
 	if !n.control.authorized(ctx, name, false) && !n.control.canTraverse(ctx, name) {
@@ -157,14 +157,14 @@ func (n *jobsRootNode) Lookup(ctx context.Context, name string, out *fuse.EntryO
 	return child, errno
 }
 
-func (n *jobsRootNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
-	entries, err := os.ReadDir(job.StoragePath(n.control.jobsRoot, ""))
+func (n *agentsRootNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
+	entries, err := os.ReadDir(agent.StoragePath(n.control.agentsRoot, ""))
 	if err != nil {
 		return nil, fs.ToErrno(err)
 	}
 	result := make([]fuse.DirEntry, 0, len(entries))
 	for _, entry := range entries {
-		if !entry.IsDir() || job.ValidateID(entry.Name()) != nil {
+		if !entry.IsDir() || agent.ValidateID(entry.Name()) != nil {
 			continue
 		}
 		if !n.control.authorized(ctx, entry.Name(), false) {
@@ -179,35 +179,35 @@ func (n *jobsRootNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno
 	return fs.NewListDirStream(result), 0
 }
 
-func (n *jobsRootNode) Mkdir(ctx context.Context, name string, mode uint32, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
+func (n *agentsRootNode) Mkdir(ctx context.Context, name string, mode uint32, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
 	callerUID := n.control.callerUID(ctx)
 	if !n.control.identities.CanCreate("", callerUID) {
 		return nil, accessDenied()
 	}
-	return n.createJob(ctx, "", name, mode, out)
+	return n.createAgent(ctx, "", name, mode, out)
 }
 
-func (n *jobsRootNode) Create(context.Context, string, uint32, uint32, *fuse.EntryOut) (*fs.Inode, fs.FileHandle, uint32, syscall.Errno) {
+func (n *agentsRootNode) Create(context.Context, string, uint32, uint32, *fuse.EntryOut) (*fs.Inode, fs.FileHandle, uint32, syscall.Errno) {
 	return nil, nil, 0, syscall.EACCES
 }
 
-func (n *jobsRootNode) Unlink(context.Context, string) syscall.Errno {
+func (n *agentsRootNode) Unlink(context.Context, string) syscall.Errno {
 	return accessDenied()
 }
 
-func (n *jobsRootNode) Rmdir(context.Context, string) syscall.Errno {
+func (n *agentsRootNode) Rmdir(context.Context, string) syscall.Errno {
 	return accessDenied()
 }
 
-func (n *jobsRootNode) Rename(context.Context, string, fs.InodeEmbedder, string, uint32) syscall.Errno {
+func (n *agentsRootNode) Rename(context.Context, string, fs.InodeEmbedder, string, uint32) syscall.Errno {
 	return accessDenied()
 }
 
-func (n *subjobsNode) jobIdentityPath() string {
+func (n *subagentsNode) agentIdentityPath() string {
 	return n.parentPath
 }
 
-func (n *subjobsNode) Access(ctx context.Context, mask uint32) syscall.Errno {
+func (n *subagentsNode) Access(ctx context.Context, mask uint32) syscall.Errno {
 	if writeAccess(mask) {
 		if n.control.authorized(ctx, n.parentPath, true) {
 			return 0
@@ -220,7 +220,7 @@ func (n *subjobsNode) Access(ctx context.Context, mask uint32) syscall.Errno {
 	return accessDenied()
 }
 
-func (n *subjobsNode) Getattr(ctx context.Context, handle fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
+func (n *subagentsNode) Getattr(ctx context.Context, handle fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
 	if !n.control.authorized(ctx, n.parentPath, false) && !n.control.canTraverse(ctx, n.parentPath) {
 		return accessDenied()
 	}
@@ -231,8 +231,8 @@ func (n *subjobsNode) Getattr(ctx context.Context, handle fs.FileHandle, out *fu
 	return errno
 }
 
-func (n *subjobsNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
-	if err := job.ValidateID(name); err != nil {
+func (n *subagentsNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
+	if err := agent.ValidateID(name); err != nil {
 		return nil, syscall.ENOENT
 	}
 	childPath := filepath.Join(n.parentPath, name)
@@ -246,15 +246,15 @@ func (n *subjobsNode) Lookup(ctx context.Context, name string, out *fuse.EntryOu
 	return child, errno
 }
 
-func (n *subjobsNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
-	entries, err := os.ReadDir(n.control.jobDirectory(n.parentPath, job.SubjobsDirName))
+func (n *subagentsNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
+	entries, err := os.ReadDir(n.control.agentDirectory(n.parentPath, agent.SubagentsDirName))
 	if err != nil {
 		return nil, fs.ToErrno(err)
 	}
 	result := make([]fuse.DirEntry, 0, len(entries))
 	for _, entry := range entries {
 		childPath := filepath.Join(n.parentPath, entry.Name())
-		if !entry.IsDir() || job.ValidateID(entry.Name()) != nil || !n.control.authorized(ctx, childPath, false) {
+		if !entry.IsDir() || agent.ValidateID(entry.Name()) != nil || !n.control.authorized(ctx, childPath, false) {
 			continue
 		}
 		info, err := entry.Info()
@@ -266,56 +266,56 @@ func (n *subjobsNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno)
 	return fs.NewListDirStream(result), 0
 }
 
-func (n *subjobsNode) Mkdir(ctx context.Context, name string, mode uint32, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
+func (n *subagentsNode) Mkdir(ctx context.Context, name string, mode uint32, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
 	callerUID := n.control.callerUID(ctx)
 	if !n.control.identities.CanCreate(n.parentPath, callerUID) {
 		return nil, accessDenied()
 	}
-	return n.createJob(ctx, n.parentPath, name, mode, out)
+	return n.createAgent(ctx, n.parentPath, name, mode, out)
 }
 
-func (n *subjobsNode) Create(context.Context, string, uint32, uint32, *fuse.EntryOut) (*fs.Inode, fs.FileHandle, uint32, syscall.Errno) {
+func (n *subagentsNode) Create(context.Context, string, uint32, uint32, *fuse.EntryOut) (*fs.Inode, fs.FileHandle, uint32, syscall.Errno) {
 	return nil, nil, 0, syscall.EACCES
 }
 
-func (n *subjobsNode) Unlink(ctx context.Context, name string) syscall.Errno {
+func (n *subagentsNode) Unlink(ctx context.Context, name string) syscall.Errno {
 	if !n.control.authorized(ctx, n.parentPath, true) {
 		return accessDenied()
 	}
 	return n.LoopbackNode.Unlink(ctx, name)
 }
 
-func (n *subjobsNode) Rmdir(ctx context.Context, name string) syscall.Errno {
+func (n *subagentsNode) Rmdir(ctx context.Context, name string) syscall.Errno {
 	return syscall.EPERM
 }
 
-func (n *subjobsNode) Rename(ctx context.Context, name string, newParent fs.InodeEmbedder, newName string, flags uint32) syscall.Errno {
+func (n *subagentsNode) Rename(ctx context.Context, name string, newParent fs.InodeEmbedder, newName string, flags uint32) syscall.Errno {
 	return syscall.EPERM
 }
 
-func (n *jobNode) jobIdentityPath() string {
-	return n.jobPath
+func (n *agentNode) agentIdentityPath() string {
+	return n.agentPath
 }
 
-func (n *jobNode) Access(ctx context.Context, mask uint32) syscall.Errno {
-	if n.control.authorized(ctx, n.jobPath, writeAccess(mask)) {
+func (n *agentNode) Access(ctx context.Context, mask uint32) syscall.Errno {
+	if n.control.authorized(ctx, n.agentPath, writeAccess(mask)) {
 		return 0
 	}
-	if mask&(accessRead|accessWrite) == 0 && n.control.canTraverse(ctx, n.jobPath) {
+	if mask&(accessRead|accessWrite) == 0 && n.control.canTraverse(ctx, n.agentPath) {
 		return 0
 	}
 	return accessDenied()
 }
 
-func (n *jobNode) Getattr(ctx context.Context, handle fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
-	if !n.control.authorized(ctx, n.jobPath, false) && !n.control.canTraverse(ctx, n.jobPath) {
+func (n *agentNode) Getattr(ctx context.Context, handle fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
+	if !n.control.authorized(ctx, n.agentPath, false) && !n.control.canTraverse(ctx, n.agentPath) {
 		return accessDenied()
 	}
-	layers, err := n.control.layersFor(n.jobPath, n.jobDir)
+	layers, err := n.control.layersFor(n.agentPath, n.agentDir)
 	if err != nil {
 		errno := n.LoopbackNode.Getattr(ctx, handle, out)
 		if errno == 0 {
-			applyOwner(&out.Attr, n.control.owner(n.jobPath))
+			applyOwner(&out.Attr, n.control.owner(n.agentPath))
 		}
 		return errno
 	}
@@ -324,40 +324,40 @@ func (n *jobNode) Getattr(ctx context.Context, handle fs.FileHandle, out *fuse.A
 		return fs.ToErrno(err)
 	}
 	setStat(out, info)
-	applyOwner(&out.Attr, n.control.owner(n.jobPath))
+	applyOwner(&out.Attr, n.control.owner(n.agentPath))
 	return 0
 }
 
-func (n *jobNode) Setattr(ctx context.Context, handle fs.FileHandle, input *fuse.SetAttrIn, out *fuse.AttrOut) syscall.Errno {
-	if !n.control.authorized(ctx, n.jobPath, true) {
+func (n *agentNode) Setattr(ctx context.Context, handle fs.FileHandle, input *fuse.SetAttrIn, out *fuse.AttrOut) syscall.Errno {
+	if !n.control.authorized(ctx, n.agentPath, true) {
 		return accessDenied()
 	}
 	errno := n.LoopbackNode.Setattr(ctx, handle, withoutOwnerChanges(input), out)
 	if errno == 0 {
-		applyOwner(&out.Attr, n.control.owner(n.jobPath))
+		applyOwner(&out.Attr, n.control.owner(n.agentPath))
 	}
 	return errno
 }
 
-func (n *jobNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
-	authorized := n.control.authorized(ctx, n.jobPath, false)
-	traversable := n.control.canTraverse(ctx, n.jobPath)
+func (n *agentNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
+	authorized := n.control.authorized(ctx, n.agentPath, false)
+	traversable := n.control.canTraverse(ctx, n.agentPath)
 	if !authorized && !traversable {
 		return nil, accessDenied()
 	}
 	if isControlTemporaryName(name) && !isConfigTemporaryName(name) {
 		child, errno := n.LoopbackNode.Lookup(ctx, name, out)
 		if errno == 0 {
-			applyOwner(&out.Attr, n.control.owner(n.jobPath))
+			applyOwner(&out.Attr, n.control.owner(n.agentPath))
 		}
 		return child, errno
 	}
 	switch name {
-	case job.WorkDirName:
+	case agent.WorkDirName:
 		return nil, syscall.ENOENT
-	case job.EmptyLowerDirName, job.UpperDirName, job.InquiriesDirName, job.AnswersDirName:
+	case agent.EmptyLowerDirName, agent.UpperDirName, agent.InquiriesDirName, agent.AnswersDirName:
 		return nil, syscall.ENOENT
-	case job.PromptFileName:
+	case agent.PromptFileName:
 		if !authorized {
 			return nil, accessDenied()
 		}
@@ -365,42 +365,42 @@ func (n *jobNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (
 			return nil, fs.ToErrno(err)
 		}
 		out.Attr.Mode = fuse.S_IFREG | 0o600
-		applyOwner(&out.Attr, n.control.owner(n.jobPath))
+		applyOwner(&out.Attr, n.control.owner(n.agentPath))
 		return n.NewInode(ctx, n.promptNode(), fs.StableAttr{Mode: fuse.S_IFREG}), 0
-	case job.SteerFileName:
-		if !n.control.canSteer(ctx, n.jobPath) {
+	case agent.SteerFileName:
+		if !n.control.canSteer(ctx, n.agentPath) {
 			return nil, accessDenied()
 		}
 		out.Attr.Mode = fuse.S_IFREG | 0o600
 		out.Attr.Size = 0
-		applyOwner(&out.Attr, n.control.owner(n.jobPath))
+		applyOwner(&out.Attr, n.control.owner(n.agentPath))
 		return n.NewInode(ctx, &steerNode{
-			jobPath: n.jobPath,
-			control: n.control,
+			agentPath: n.agentPath,
+			control:   n.control,
 		}, fs.StableAttr{Mode: fuse.S_IFREG}), 0
-	case job.InquiryFileName:
-		if !n.control.inquiryVisible(n.jobDir) {
+	case agent.InquiryFileName:
+		if !n.control.inquiryVisible(n.agentDir) {
 			return nil, syscall.ENOENT
 		}
-		info, err := os.Lstat(filepath.Join(n.jobDir, name))
+		info, err := os.Lstat(filepath.Join(n.agentDir, name))
 		if err != nil {
 			return nil, fs.ToErrno(err)
 		}
 		setEntry(out, info)
-		applyOwner(&out.Attr, n.control.owner(n.jobPath))
+		applyOwner(&out.Attr, n.control.owner(n.agentPath))
 		return n.NewInode(ctx, &inquiryNode{
 			securedNode: &securedNode{
 				LoopbackNode: &fs.LoopbackNode{RootData: n.RootData},
-				jobPath:      n.jobPath,
+				agentPath:    n.agentPath,
 				control:      n.control,
 			},
-			jobDir: n.jobDir,
+			agentDir: n.agentDir,
 		}, stableAttr(info)), 0
-	case job.ConfigFileName:
+	case agent.ConfigFileName:
 		if !authorized {
 			return nil, accessDenied()
 		}
-		layers, err := n.control.layersFor(n.jobPath, n.jobDir)
+		layers, err := n.control.layersFor(n.agentPath, n.agentDir)
 		if err != nil {
 			return nil, fs.ToErrno(err)
 		}
@@ -409,36 +409,36 @@ func (n *jobNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (
 			return nil, fs.ToErrno(err)
 		}
 		setEntry(out, info)
-		applyOwner(&out.Attr, n.control.owner(n.jobPath))
+		applyOwner(&out.Attr, n.control.owner(n.agentPath))
 		child := &overlayNode{
 			relative:    name,
 			overlayRoot: &n.Inode,
-			jobDir:      n.jobDir,
-			jobPath:     n.jobPath,
+			agentDir:    n.agentDir,
+			agentPath:   n.agentPath,
 			control:     n.control,
 		}
 		return n.NewInode(ctx, child, stableAttr(info)), 0
-	case job.TemplateFileName:
+	case agent.TemplateFileName:
 		if !authorized {
 			return nil, accessDenied()
 		}
 		if err := n.ensureControlFiles(); err != nil {
 			return nil, fs.ToErrno(err)
 		}
-		info, err := os.Lstat(filepath.Join(n.jobDir, name))
+		info, err := os.Lstat(filepath.Join(n.agentDir, name))
 		if err != nil {
 			return nil, fs.ToErrno(err)
 		}
 		setEntry(out, info)
-		applyOwner(&out.Attr, n.control.owner(n.jobPath))
+		applyOwner(&out.Attr, n.control.owner(n.agentPath))
 		return n.NewInode(ctx, &templateNode{
-			jobPath: n.jobPath,
-			jobDir:  n.jobDir,
-			path:    filepath.Join(n.jobDir, name),
-			control: n.control,
+			agentPath: n.agentPath,
+			agentDir:  n.agentDir,
+			path:      filepath.Join(n.agentDir, name),
+			control:   n.control,
 		}, stableAttr(info)), 0
-	case job.StatusFileName, job.DoneFileName,
-		job.ResponseFileName, job.FinalResponseFileName:
+	case agent.StatusFileName, agent.DoneFileName,
+		agent.ResponseFileName, agent.FinalResponseFileName:
 		if !authorized {
 			return nil, accessDenied()
 		}
@@ -447,22 +447,22 @@ func (n *jobNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (
 		}
 		child, errno := n.LoopbackNode.Lookup(ctx, name, out)
 		if errno == 0 {
-			applyOwner(&out.Attr, n.control.owner(n.jobPath))
+			applyOwner(&out.Attr, n.control.owner(n.agentPath))
 		}
 		return child, errno
-	case job.SubjobsDirName:
+	case agent.SubagentsDirName:
 		if authorized {
 			if err := n.ensureControlFiles(); err != nil {
 				return nil, fs.ToErrno(err)
 			}
-		} else if _, err := os.Stat(filepath.Join(n.jobDir, job.SubjobsDirName)); err != nil {
+		} else if _, err := os.Stat(filepath.Join(n.agentDir, agent.SubagentsDirName)); err != nil {
 			return nil, fs.ToErrno(err)
 		}
 		out.Attr.Mode = fuse.S_IFDIR | 0o700
-		applyOwner(&out.Attr, n.control.owner(n.jobPath))
-		child := &subjobsNode{
+		applyOwner(&out.Attr, n.control.owner(n.agentPath))
+		child := &subagentsNode{
 			LoopbackNode: &fs.LoopbackNode{RootData: n.RootData},
-			parentPath:   n.jobPath,
+			parentPath:   n.agentPath,
 			control:      n.control,
 		}
 		return n.NewInode(ctx, child, fs.StableAttr{Mode: fuse.S_IFDIR}), 0
@@ -470,7 +470,7 @@ func (n *jobNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (
 		if !authorized {
 			return nil, accessDenied()
 		}
-		layers, err := n.control.layersFor(n.jobPath, n.jobDir)
+		layers, err := n.control.layersFor(n.agentPath, n.agentDir)
 		if err != nil {
 			return nil, fs.ToErrno(err)
 		}
@@ -479,26 +479,26 @@ func (n *jobNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (
 			return nil, fs.ToErrno(err)
 		}
 		setEntry(out, info)
-		applyOwner(&out.Attr, n.control.owner(n.jobPath))
+		applyOwner(&out.Attr, n.control.owner(n.agentPath))
 		child := &overlayNode{
 			relative:    name,
 			overlayRoot: &n.Inode,
-			jobDir:      n.jobDir,
-			jobPath:     n.jobPath,
+			agentDir:    n.agentDir,
+			agentPath:   n.agentPath,
 			control:     n.control,
 		}
 		return n.NewInode(ctx, child, stableAttr(info)), 0
 	}
 }
 
-func (n *jobNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
-	if !n.control.authorized(ctx, n.jobPath, false) {
+func (n *agentNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
+	if !n.control.authorized(ctx, n.agentPath, false) {
 		return fs.NewListDirStream(nil), 0
 	}
 	if err := n.ensureControlFiles(); err != nil {
 		return nil, fs.ToErrno(err)
 	}
-	layers, err := n.control.layersFor(n.jobPath, n.jobDir)
+	layers, err := n.control.layersFor(n.agentPath, n.agentDir)
 	layersReady := err == nil
 	var entries []overlay.Entry
 	if layersReady {
@@ -512,21 +512,21 @@ func (n *jobNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
 		resultByName[entry.Name] = fuse.DirEntry{Name: entry.Name, Mode: posixMode(entry.Mode)}
 	}
 	for _, name := range []string{
-		job.ConfigFileName,
-		job.TemplateFileName,
-		job.PromptFileName,
-		job.SteerFileName,
-		job.InquiryFileName,
-		job.StatusFileName,
-		job.DoneFileName,
-		job.ResponseFileName,
-		job.FinalResponseFileName,
-		job.SubjobsDirName,
-		job.EmptyLowerDirName,
-		job.WorkDirName,
-		job.UpperDirName,
-		job.InquiriesDirName,
-		job.AnswersDirName,
+		agent.ConfigFileName,
+		agent.TemplateFileName,
+		agent.PromptFileName,
+		agent.SteerFileName,
+		agent.InquiryFileName,
+		agent.StatusFileName,
+		agent.DoneFileName,
+		agent.ResponseFileName,
+		agent.FinalResponseFileName,
+		agent.SubagentsDirName,
+		agent.EmptyLowerDirName,
+		agent.WorkDirName,
+		agent.UpperDirName,
+		agent.InquiriesDirName,
+		agent.AnswersDirName,
 	} {
 		delete(resultByName, name)
 	}
@@ -536,43 +536,43 @@ func (n *jobNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
 		}
 	}
 	for _, name := range []string{
-		job.ConfigFileName,
-		job.TemplateFileName,
-		job.PromptFileName,
-		job.SteerFileName,
-		job.InquiryFileName,
-		job.StatusFileName,
-		job.DoneFileName,
-		job.ResponseFileName,
-		job.FinalResponseFileName,
+		agent.ConfigFileName,
+		agent.TemplateFileName,
+		agent.PromptFileName,
+		agent.SteerFileName,
+		agent.InquiryFileName,
+		agent.StatusFileName,
+		agent.DoneFileName,
+		agent.ResponseFileName,
+		agent.FinalResponseFileName,
 	} {
-		if name == job.PromptFileName || name == job.SteerFileName {
+		if name == agent.PromptFileName || name == agent.SteerFileName {
 			mode := uint32(fuse.S_IFREG | 0o600)
 			resultByName[name] = fuse.DirEntry{Name: name, Mode: mode}
 			continue
 		}
-		if name == job.ConfigFileName {
+		if name == agent.ConfigFileName {
 			continue
 		}
-		if name == job.InquiryFileName && !n.control.inquiryVisible(n.jobDir) {
+		if name == agent.InquiryFileName && !n.control.inquiryVisible(n.agentDir) {
 			continue
 		}
-		if info, err := os.Lstat(filepath.Join(n.jobDir, name)); err == nil {
+		if info, err := os.Lstat(filepath.Join(n.agentDir, name)); err == nil {
 			resultByName[name] = fuse.DirEntry{Name: name, Mode: posixMode(info.Mode())}
 		}
 	}
 	if layersReady {
-		info, err := layers.Stat(job.ConfigFileName)
+		info, err := layers.Stat(agent.ConfigFileName)
 		if err == nil {
-			resultByName[job.ConfigFileName] = fuse.DirEntry{
-				Name: job.ConfigFileName,
+			resultByName[agent.ConfigFileName] = fuse.DirEntry{
+				Name: agent.ConfigFileName,
 				Mode: posixMode(info.Mode()),
 			}
 		} else if !os.IsNotExist(err) {
 			return nil, fs.ToErrno(err)
 		}
 	}
-	resultByName[job.SubjobsDirName] = fuse.DirEntry{Name: job.SubjobsDirName, Mode: fuse.S_IFDIR | 0o700}
+	resultByName[agent.SubagentsDirName] = fuse.DirEntry{Name: agent.SubagentsDirName, Mode: fuse.S_IFDIR | 0o700}
 	result := make([]fuse.DirEntry, 0, len(resultByName))
 	for _, entry := range resultByName {
 		result = append(result, entry)
@@ -583,7 +583,7 @@ func (n *jobNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
 	return fs.NewListDirStream(result), 0
 }
 
-func (n *jobNode) OpendirHandle(ctx context.Context, flags uint32) (fs.FileHandle, uint32, syscall.Errno) {
+func (n *agentNode) OpendirHandle(ctx context.Context, flags uint32) (fs.FileHandle, uint32, syscall.Errno) {
 	stream, errno := n.Readdir(ctx)
 	if errno != 0 {
 		return nil, 0, errno
@@ -591,47 +591,47 @@ func (n *jobNode) OpendirHandle(ctx context.Context, flags uint32) (fs.FileHandl
 	return stream, 0, 0
 }
 
-func (n *jobNode) Create(ctx context.Context, name string, flags uint32, mode uint32, out *fuse.EntryOut) (*fs.Inode, fs.FileHandle, uint32, syscall.Errno) {
-	if !n.control.authorized(ctx, n.jobPath, true) {
+func (n *agentNode) Create(ctx context.Context, name string, flags uint32, mode uint32, out *fuse.EntryOut) (*fs.Inode, fs.FileHandle, uint32, syscall.Errno) {
+	if !n.control.authorized(ctx, n.agentPath, true) {
 		return nil, nil, 0, accessDenied()
 	}
 	if isControlTemporaryName(name) && !isConfigTemporaryName(name) {
 		child, handle, fuseFlags, errno := n.LoopbackNode.Create(ctx, name, flags, mode, out)
 		if errno == 0 {
-			applyOwner(&out.Attr, n.control.owner(n.jobPath))
+			applyOwner(&out.Attr, n.control.owner(n.agentPath))
 		}
 		return child, handle, fuseFlags, errno
 	}
 	switch name {
-	case job.PromptFileName:
+	case agent.PromptFileName:
 		prompt := n.promptNode()
 		handle, fuseFlags, errno := prompt.Open(ctx, flags)
 		if errno != 0 {
 			return nil, nil, 0, errno
 		}
 		out.Attr.Mode = fuse.S_IFREG | 0o600
-		applyOwner(&out.Attr, n.control.owner(n.jobPath))
+		applyOwner(&out.Attr, n.control.owner(n.agentPath))
 		return n.NewInode(ctx, prompt, fs.StableAttr{Mode: fuse.S_IFREG}), handle, fuseFlags, 0
-	case job.SteerFileName:
-		steer := &steerNode{jobPath: n.jobPath, control: n.control}
+	case agent.SteerFileName:
+		steer := &steerNode{agentPath: n.agentPath, control: n.control}
 		handle, fuseFlags, errno := steer.Open(ctx, flags)
 		if errno != 0 {
 			return nil, nil, 0, errno
 		}
 		out.Attr.Mode = fuse.S_IFREG | 0o600
-		applyOwner(&out.Attr, n.control.owner(n.jobPath))
+		applyOwner(&out.Attr, n.control.owner(n.agentPath))
 		return n.NewInode(ctx, steer, fs.StableAttr{Mode: fuse.S_IFREG}), handle, fuseFlags, 0
-	case job.InquiryFileName:
-		if !n.control.inquiryVisible(n.jobDir) {
+	case agent.InquiryFileName:
+		if !n.control.inquiryVisible(n.agentDir) {
 			return nil, nil, 0, syscall.ENOENT
 		}
 		child, handle, fuseFlags, errno := n.LoopbackNode.Create(ctx, name, flags, mode, out)
 		if errno == 0 {
-			applyOwner(&out.Attr, n.control.owner(n.jobPath))
+			applyOwner(&out.Attr, n.control.owner(n.agentPath))
 		}
 		return child, handle, fuseFlags, errno
-	case job.ConfigFileName:
-		layers, err := n.control.layersFor(n.jobPath, n.jobDir)
+	case agent.ConfigFileName:
+		layers, err := n.control.layersFor(n.agentPath, n.agentDir)
 		if err != nil {
 			return nil, nil, 0, fs.ToErrno(err)
 		}
@@ -645,45 +645,45 @@ func (n *jobNode) Create(ctx context.Context, name string, flags uint32, mode ui
 			return nil, nil, 0, fs.ToErrno(err)
 		}
 		setEntry(out, info)
-		applyOwner(&out.Attr, n.control.owner(n.jobPath))
+		applyOwner(&out.Attr, n.control.owner(n.agentPath))
 		child := &overlayNode{
 			relative:    name,
 			overlayRoot: &n.Inode,
-			jobDir:      n.jobDir,
-			jobPath:     n.jobPath,
+			agentDir:    n.agentDir,
+			agentPath:   n.agentPath,
 			control:     n.control,
 		}
 		inode := n.NewInode(ctx, child, stableAttr(info))
 		return inode,
-			newAuthorizedFile(fs.NewLoopbackFileFromOS(file), n.jobPath, n.control, flags),
+			newAuthorizedFile(fs.NewLoopbackFileFromOS(file), n.agentPath, n.control, flags),
 			fuse.FOPEN_DIRECT_IO,
 			0
-	case job.TemplateFileName:
+	case agent.TemplateFileName:
 		template := &templateNode{
-			jobPath: n.jobPath,
-			jobDir:  n.jobDir,
-			path:    filepath.Join(n.jobDir, name),
-			control: n.control,
+			agentPath: n.agentPath,
+			agentDir:  n.agentDir,
+			path:      filepath.Join(n.agentDir, name),
+			control:   n.control,
 		}
 		handle, fuseFlags, errno := template.Open(ctx, flags)
 		if errno != 0 {
 			return nil, nil, 0, errno
 		}
 		out.Attr.Mode = fuse.S_IFREG | 0o600
-		applyOwner(&out.Attr, n.control.owner(n.jobPath))
+		applyOwner(&out.Attr, n.control.owner(n.agentPath))
 		return n.NewInode(ctx, template, fs.StableAttr{Mode: fuse.S_IFREG}), handle, fuseFlags, 0
-	case job.StatusFileName, job.DoneFileName,
-		job.ResponseFileName, job.FinalResponseFileName:
+	case agent.StatusFileName, agent.DoneFileName,
+		agent.ResponseFileName, agent.FinalResponseFileName:
 		child, handle, fuseFlags, errno := n.LoopbackNode.Create(ctx, name, flags, mode, out)
 		if errno == 0 {
-			applyOwner(&out.Attr, n.control.owner(n.jobPath))
+			applyOwner(&out.Attr, n.control.owner(n.agentPath))
 		}
 		return child, handle, fuseFlags, errno
 	default:
-		if isReservedJobName(name) {
+		if isReservedAgentName(name) {
 			return nil, nil, 0, accessDenied()
 		}
-		layers, err := n.control.layersFor(n.jobPath, n.jobDir)
+		layers, err := n.control.layersFor(n.agentPath, n.agentDir)
 		if err != nil {
 			return nil, nil, 0, fs.ToErrno(err)
 		}
@@ -697,55 +697,55 @@ func (n *jobNode) Create(ctx context.Context, name string, flags uint32, mode ui
 			return nil, nil, 0, fs.ToErrno(err)
 		}
 		setEntry(out, info)
-		applyOwner(&out.Attr, n.control.owner(n.jobPath))
+		applyOwner(&out.Attr, n.control.owner(n.agentPath))
 		child := &overlayNode{
 			relative:    name,
 			overlayRoot: &n.Inode,
-			jobDir:      n.jobDir,
-			jobPath:     n.jobPath,
+			agentDir:    n.agentDir,
+			agentPath:   n.agentPath,
 			control:     n.control,
 		}
 		inode := n.NewInode(ctx, child, stableAttr(info))
-		return inode, newAuthorizedFile(fs.NewLoopbackFileFromOS(file), n.jobPath, n.control, flags), fuse.FOPEN_DIRECT_IO, 0
+		return inode, newAuthorizedFile(fs.NewLoopbackFileFromOS(file), n.agentPath, n.control, flags), fuse.FOPEN_DIRECT_IO, 0
 	}
 }
 
-func (n *jobNode) Unlink(ctx context.Context, name string) syscall.Errno {
-	if !n.control.authorized(ctx, n.jobPath, true) {
+func (n *agentNode) Unlink(ctx context.Context, name string) syscall.Errno {
+	if !n.control.authorized(ctx, n.agentPath, true) {
 		return accessDenied()
 	}
-	if isReservedJobName(name) {
+	if isReservedAgentName(name) {
 		return accessDenied()
 	}
-	layers, err := n.control.layersFor(n.jobPath, n.jobDir)
+	layers, err := n.control.layersFor(n.agentPath, n.agentDir)
 	if err != nil {
 		return fs.ToErrno(err)
 	}
 	return fs.ToErrno(layers.RemoveFile(name))
 }
 
-func (n *jobNode) Rmdir(ctx context.Context, name string) syscall.Errno {
-	if !n.control.authorized(ctx, n.jobPath, true) {
+func (n *agentNode) Rmdir(ctx context.Context, name string) syscall.Errno {
+	if !n.control.authorized(ctx, n.agentPath, true) {
 		return accessDenied()
 	}
-	if isReservedJobName(name) {
+	if isReservedAgentName(name) {
 		return accessDenied()
 	}
-	layers, err := n.control.layersFor(n.jobPath, n.jobDir)
+	layers, err := n.control.layersFor(n.agentPath, n.agentDir)
 	if err != nil {
 		return fs.ToErrno(err)
 	}
 	return fs.ToErrno(layers.RemoveDir(name))
 }
 
-func (n *jobNode) Mkdir(ctx context.Context, name string, mode uint32, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
-	if !n.control.authorized(ctx, n.jobPath, true) {
+func (n *agentNode) Mkdir(ctx context.Context, name string, mode uint32, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
+	if !n.control.authorized(ctx, n.agentPath, true) {
 		return nil, accessDenied()
 	}
-	if isReservedJobName(name) {
+	if isReservedAgentName(name) {
 		return nil, accessDenied()
 	}
-	layers, err := n.control.layersFor(n.jobPath, n.jobDir)
+	layers, err := n.control.layersFor(n.agentPath, n.agentDir)
 	if err != nil {
 		return nil, fs.ToErrno(err)
 	}
@@ -757,65 +757,65 @@ func (n *jobNode) Mkdir(ctx context.Context, name string, mode uint32, out *fuse
 		return nil, fs.ToErrno(err)
 	}
 	setEntry(out, info)
-	applyOwner(&out.Attr, n.control.owner(n.jobPath))
+	applyOwner(&out.Attr, n.control.owner(n.agentPath))
 	child := &overlayNode{
 		relative:    name,
 		overlayRoot: &n.Inode,
-		jobDir:      n.jobDir,
-		jobPath:     n.jobPath,
+		agentDir:    n.agentDir,
+		agentPath:   n.agentPath,
 		control:     n.control,
 	}
 	return n.NewInode(ctx, child, stableAttr(info)), 0
 }
 
-func (n *jobNode) Rename(ctx context.Context, name string, newParent fs.InodeEmbedder, newName string, flags uint32) syscall.Errno {
-	if isReservedJobName(name) && !isReservedJobName(newName) {
-		if !n.control.authorized(ctx, n.jobPath, true) {
+func (n *agentNode) Rename(ctx context.Context, name string, newParent fs.InodeEmbedder, newName string, flags uint32) syscall.Errno {
+	if isReservedAgentName(name) && !isReservedAgentName(newName) {
+		if !n.control.authorized(ctx, n.agentPath, true) {
 			return accessDenied()
 		}
 		return n.copyControlToOverlay(name, newName)
 	}
-	if isReservedJobName(name) {
+	if isReservedAgentName(name) {
 		return accessDenied()
 	}
-	if !n.control.authorized(ctx, n.jobPath, true) {
+	if !n.control.authorized(ctx, n.agentPath, true) {
 		return accessDenied()
 	}
 	destination, ok := newParent.(*overlayNode)
 	newParentPath := "."
 	if !ok {
-		root, isRoot := newParent.(*jobNode)
-		if !isRoot || !sameJob(n.jobPath, root.jobPath) {
+		root, isRoot := newParent.(*agentNode)
+		if !isRoot || !sameAgent(n.agentPath, root.agentPath) {
 			return syscall.EXDEV
 		}
 	} else {
-		if !sameJob(n.jobPath, destination.jobPath) {
+		if !sameAgent(n.agentPath, destination.agentPath) {
 			return syscall.EXDEV
 		}
 		newParentPath = destination.relativePath()
 	}
-	if isReservedJobName(newName) {
+	if isReservedAgentName(newName) {
 		if newParentPath != "." || flags != 0 || !isWritableControlName(newName) {
 			return accessDenied()
 		}
-		if newName == job.ConfigFileName {
-			layers, err := n.control.layersFor(n.jobPath, n.jobDir)
+		if newName == agent.ConfigFileName {
+			layers, err := n.control.layersFor(n.agentPath, n.agentDir)
 			if err != nil {
 				return fs.ToErrno(err)
 			}
 			return fs.ToErrno(layers.Rename(name, ".", newName, flags))
 		}
 		errno := n.LoopbackNode.Rename(ctx, name, newParent, newName, flags)
-		if errno != 0 || newName != job.TemplateFileName {
+		if errno != 0 || newName != agent.TemplateFileName {
 			return errno
 		}
-		data, err := os.ReadFile(filepath.Join(n.jobDir, job.TemplateFileName))
+		data, err := os.ReadFile(filepath.Join(n.agentDir, agent.TemplateFileName))
 		if err != nil {
 			return fs.ToErrno(err)
 		}
 		return fs.ToErrno(n.control.commitTemplate(
-			n.jobPath,
-			n.jobDir,
+			n.agentPath,
+			n.agentDir,
 			string(data),
 			n.control.callerUID(ctx),
 		))
@@ -823,7 +823,7 @@ func (n *jobNode) Rename(ctx context.Context, name string, newParent fs.InodeEmb
 	if isControlTemporaryName(name) {
 		return accessDenied()
 	}
-	layers, err := n.control.layersFor(n.jobPath, n.jobDir)
+	layers, err := n.control.layersFor(n.agentPath, n.agentDir)
 	if err != nil {
 		return fs.ToErrno(err)
 	}
@@ -833,13 +833,13 @@ func (n *jobNode) Rename(ctx context.Context, name string, newParent fs.InodeEmb
 	return 0
 }
 
-func (n *jobNode) copyControlToOverlay(name, newName string) syscall.Errno {
-	layers, err := n.control.layersFor(n.jobPath, n.jobDir)
+func (n *agentNode) copyControlToOverlay(name, newName string) syscall.Errno {
+	layers, err := n.control.layersFor(n.agentPath, n.agentDir)
 	if err != nil {
 		return fs.ToErrno(err)
 	}
-	source := filepath.Join(n.jobDir, name)
-	if name == job.ConfigFileName {
+	source := filepath.Join(n.agentDir, name)
+	if name == agent.ConfigFileName {
 		if err := layers.CopyUp(name, false); err != nil {
 			return fs.ToErrno(err)
 		}
@@ -857,26 +857,26 @@ func (n *jobNode) copyControlToOverlay(name, newName string) syscall.Errno {
 
 func isWritableControlName(name string) bool {
 	switch name {
-	case job.ConfigFileName, job.TemplateFileName, job.PromptFileName, job.InquiryFileName, job.StatusFileName,
-		job.DoneFileName, job.ResponseFileName, job.FinalResponseFileName:
+	case agent.ConfigFileName, agent.TemplateFileName, agent.PromptFileName, agent.InquiryFileName, agent.StatusFileName,
+		agent.DoneFileName, agent.ResponseFileName, agent.FinalResponseFileName:
 		return true
 	default:
 		return false
 	}
 }
 
-func (n *jobNode) promptNode() *promptNode {
+func (n *agentNode) promptNode() *promptNode {
 	return &promptNode{
-		jobPath: n.jobPath,
-		jobDir:  n.jobDir,
-		path:    promptPath(n.jobDir),
-		control: n.control,
+		agentPath: n.agentPath,
+		agentDir:  n.agentDir,
+		path:      promptPath(n.agentDir),
+		control:   n.control,
 	}
 }
 
-func (n *jobNode) ensureControlFiles() error {
-	for _, name := range []string{job.TemplateFileName, job.PromptFileName, job.SteerFileName} {
-		if err := ensureEmptyFile(filepath.Join(n.jobDir, name), 0o600); err != nil {
+func (n *agentNode) ensureControlFiles() error {
+	for _, name := range []string{agent.TemplateFileName, agent.PromptFileName, agent.SteerFileName} {
+		if err := ensureEmptyFile(filepath.Join(n.agentDir, name), 0o600); err != nil {
 			return err
 		}
 	}

@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"syscall"
 
+	"github.com/chativy/raf/internal/agent"
 	"github.com/chativy/raf/internal/identity"
-	"github.com/chativy/raf/internal/job"
 	"github.com/chativy/raf/internal/mountfs"
 	"github.com/chativy/raf/internal/status"
 	"github.com/chativy/raf/internal/workspace"
@@ -28,7 +28,7 @@ func run(args []string) error {
 	switch args[0] {
 	case "prepare":
 		if len(args) != 3 {
-			return fmt.Errorf("usage: reactivefused prepare <root> <job-id>")
+			return fmt.Errorf("usage: reactivefused prepare <root> <agent-id>")
 		}
 		return prepare(args[1], args[2])
 	case "mount":
@@ -41,16 +41,16 @@ func run(args []string) error {
 	}
 }
 
-func prepare(root, jobID string) error {
-	if err := job.ValidatePath(jobID); err != nil {
+func prepare(root, agentID string) error {
+	if err := agent.ValidatePath(agentID); err != nil {
 		return err
 	}
 	root, err := filepath.Abs(root)
 	if err != nil {
 		return fmt.Errorf("resolve root: %w", err)
 	}
-	jobDir := job.StoragePath(filepath.Join(root, "jobs"), jobID)
-	_, result, err := workspace.Load(jobDir)
+	agentDir := agent.StoragePath(filepath.Join(root, "agents"), agentID)
+	_, result, err := workspace.Load(agentDir)
 	if err != nil {
 		return err
 	}
@@ -58,11 +58,11 @@ func prepare(root, jobID string) error {
 	if err != nil {
 		return err
 	}
-	record, err := identities.Ensure(jobID, uint32(os.Getuid()))
+	record, err := identities.Ensure(agentID, uint32(os.Getuid()))
 	if err != nil {
 		return err
 	}
-	if err := status.WriteWithIdentity(jobDir, status.Setup, "workspace prepared", record.UID, record.GID, record.CreatorUID); err != nil {
+	if err := status.WriteWithIdentity(agentDir, status.Setup, "workspace prepared", record.UID, record.GID, record.CreatorUID); err != nil {
 		return err
 	}
 	fmt.Printf("prepared %s\n", result.View)

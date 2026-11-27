@@ -1,8 +1,8 @@
-// Shared JSON-lines protocol between the bridge daemon and one job worker.
+// Shared JSON-lines protocol between the bridge daemon and one agent worker.
 export type JournalEvent = {
   readonly id: string;
   readonly kind: "prompt" | "steer" | "answer";
-  readonly jobId: string;
+  readonly agentId: string;
   readonly creatorUid: number;
   readonly principalUid: number;
   readonly principalGid: number;
@@ -17,7 +17,7 @@ export type WorkerCommand =
   | { readonly type: "stop" };
 
 export type WorkerMessage =
-  | { readonly type: "ready"; readonly jobId: string }
+  | { readonly type: "ready"; readonly agentId: string }
   | { readonly type: "log"; readonly level: "info" | "error"; readonly message: string }
   | { readonly type: "settled"; readonly eventId: string; readonly status: "done" | "failed" }
   | { readonly type: "stopped" };
@@ -25,12 +25,12 @@ export type WorkerMessage =
 export type WorkerOptions = {
   readonly stateRoot: string;
   readonly mountRoot: string;
-  readonly jobId: string;
+  readonly agentId: string;
 };
 
-export type JobConfig = {
+export type AgentConfig = {
   readonly stateCommands?: Readonly<Record<string, readonly string[]>>;
-  readonly skills?: "all" | "job-only" | "system-only";
+  readonly skills?: "all" | "agent-only" | "system-only";
   readonly model?: {
     readonly provider: string;
     readonly modelId: string;
@@ -41,10 +41,10 @@ export type JobConfig = {
   };
 };
 
-export type JobIdentity = {
+export type AgentIdentity = {
   readonly path: string;
   readonly uid: number;
   readonly gid: number;
   readonly creatorUid: number;
-  readonly creatorJob?: string;
+  readonly creatorAgent?: string;
 };

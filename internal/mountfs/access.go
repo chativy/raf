@@ -1,4 +1,4 @@
-// Access helpers bind virtual ownership to job execution identities.
+// Access helpers bind virtual ownership to agent execution identities.
 package mountfs
 
 import (
@@ -19,29 +19,29 @@ const (
 	accessRead    = 0x4
 )
 
-type jobPathNode interface {
-	jobIdentityPath() string
+type agentPathNode interface {
+	agentIdentityPath() string
 }
 
-func (c *controller) authorized(ctx context.Context, jobPath string, write bool) bool {
-	return c.identities.CanAccess(jobPath, c.callerUID(ctx), write)
+func (c *controller) authorized(ctx context.Context, agentPath string, write bool) bool {
+	return c.identities.CanAccess(agentPath, c.callerUID(ctx), write)
 }
 
-func (c *controller) canTraverse(ctx context.Context, jobPath string) bool {
-	return c.identities.CanTraverse(jobPath, c.callerUID(ctx))
+func (c *controller) canTraverse(ctx context.Context, agentPath string) bool {
+	return c.identities.CanTraverse(agentPath, c.callerUID(ctx))
 }
 
-func (c *controller) canSteer(ctx context.Context, jobPath string) bool {
+func (c *controller) canSteer(ctx context.Context, agentPath string) bool {
 	callerUID := c.callerUID(ctx)
 	if c.identities.IsAdmin(callerUID) {
 		return true
 	}
-	record, exists := c.identities.Record(jobPath)
+	record, exists := c.identities.Record(agentPath)
 	return exists && record.UID == callerUID
 }
 
-func (c *controller) owner(jobPath string) identity.Record {
-	record, exists := c.identities.Record(jobPath)
+func (c *controller) owner(agentPath string) identity.Record {
+	record, exists := c.identities.Record(agentPath)
 	if exists {
 		return record
 	}
@@ -65,8 +65,8 @@ func writeOpen(flags uint32) bool {
 	return flags&fuse.O_ANYWRITE != 0
 }
 
-func (c *controller) inquiryVisible(jobDir string) bool {
-	record, err := status.Read(jobDir)
+func (c *controller) inquiryVisible(agentDir string) bool {
+	record, err := status.Read(agentDir)
 	return err == nil && record.Status == status.Waiting && strings.HasPrefix(record.Reason, "inquiry ")
 }
 
@@ -76,14 +76,14 @@ func withoutOwnerChanges(input *fuse.SetAttrIn) *fuse.SetAttrIn {
 	return &copy
 }
 
-func destinationJob(newParent fs.InodeEmbedder) (string, bool) {
-	node, ok := newParent.(jobPathNode)
+func destinationAgent(newParent fs.InodeEmbedder) (string, bool) {
+	node, ok := newParent.(agentPathNode)
 	if !ok {
 		return "", false
 	}
-	return node.jobIdentityPath(), true
+	return node.agentIdentityPath(), true
 }
 
-func sameJob(source, destination string) bool {
+func sameAgent(source, destination string) bool {
 	return filepath.Clean(source) == filepath.Clean(destination)
 }

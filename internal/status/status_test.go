@@ -6,35 +6,59 @@ import (
 	"testing"
 )
 
-func TestEnsureJobsRootDoesNotCreateStatusPlaceholders(t *testing.T) {
+func TestEnsureAgentsRootDoesNotCreateStatusPlaceholders(t *testing.T) {
 	root := t.TempDir()
-	if err := EnsureJobsRoot(root); err != nil {
+	if err := EnsureAgentsRoot(root); err != nil {
 		t.Fatal(err)
 	}
-	if info, err := os.Stat(filepath.Join(root, "jobs")); err != nil || !info.IsDir() {
-		t.Fatalf("jobs root: info=%v err=%v", info, err)
+	if info, err := os.Stat(filepath.Join(root, "agents")); err != nil || !info.IsDir() {
+		t.Fatalf("agents root: info=%v err=%v", info, err)
 	}
 	if _, err := os.Stat(filepath.Join(root, "by-status")); !os.IsNotExist(err) {
 		t.Fatalf("by-status placeholder exists: %v", err)
 	}
 }
 
-func TestWriteAndReadStatus(t *testing.T) {
-	jobDir := t.TempDir()
-	if err := Write(jobDir, Running, "agent active"); err != nil {
+func TestEnsureAgentsRootMigratesLegacyAgentDirectories(t *testing.T) {
+	root := t.TempDir()
+	child := filepath.Join(root, "jobs", "parent", "jobs", "child")
+	session := filepath.Join(root, ".reactivefuse", "sessions", "parent", "jobs", "child")
+	if err := os.MkdirAll(child, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	record, err := Read(jobDir)
+	if err := os.MkdirAll(session, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := EnsureAgentsRoot(root); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "agents", "parent", "agents", "child")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".reactivefuse", "sessions", "parent", "agents", "child")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "jobs")); !os.IsNotExist(err) {
+		t.Fatalf("legacy root remains: %v", err)
+	}
+}
+
+func TestWriteAndReadStatus(t *testing.T) {
+	agentDir := t.TempDir()
+	if err := Write(agentDir, Running, "agent active"); err != nil {
+		t.Fatal(err)
+	}
+	record, err := Read(agentDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if record.Status != Running || record.Reason != "agent active" {
 		t.Fatalf("record = %+v", record)
 	}
-	if err := Write(jobDir, Waiting, "inquiry"); err != nil {
+	if err := Write(agentDir, Waiting, "inquiry"); err != nil {
 		t.Fatal(err)
 	}
-	record, err = Read(jobDir)
+	record, err = Read(agentDir)
 	if err != nil {
 		t.Fatal(err)
 	}

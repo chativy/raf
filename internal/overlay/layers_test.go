@@ -90,7 +90,7 @@ func TestOverlayCreateStaysInUpper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := file.WriteString("job output"); err != nil {
+	if _, err := file.WriteString("agent output"); err != nil {
 		t.Fatal(err)
 	}
 	if err := file.Close(); err != nil {

@@ -38,7 +38,7 @@ func Mount(stateRoot, mountpoint string) (*Mounted, error) {
 	if err := os.MkdirAll(absoluteRoot, 0o755); err != nil {
 		return nil, fmt.Errorf("create state root: %w", err)
 	}
-	if err := status.EnsureJobsRoot(absoluteRoot); err != nil {
+	if err := status.EnsureAgentsRoot(absoluteRoot); err != nil {
 		return nil, err
 	}
 	if err := os.MkdirAll(absoluteMount, 0o755); err != nil {
@@ -49,10 +49,10 @@ func Mount(stateRoot, mountpoint string) (*Mounted, error) {
 	if err != nil {
 		return nil, err
 	}
-	jobs, err := fs.NewLoopbackRoot(filepath.Join(absoluteRoot, "jobs"))
+	agents, err := fs.NewLoopbackRoot(filepath.Join(absoluteRoot, "agents"))
 	if err != nil {
 		journal.Close()
-		return nil, fmt.Errorf("open jobs root: %w", err)
+		return nil, fmt.Errorf("open agents root: %w", err)
 	}
 	identities, err := identity.Open(absoluteRoot, uint32(os.Getuid()))
 	if err != nil {
@@ -63,14 +63,14 @@ func Mount(stateRoot, mountpoint string) (*Mounted, error) {
 		journal:    journal,
 		identities: identities,
 		adminUID:   uint32(os.Getuid()),
-		jobsRoot:   filepath.Join(absoluteRoot, "jobs"),
+		agentsRoot: filepath.Join(absoluteRoot, "agents"),
 		mountRoot:  absoluteMount,
 	}
-	if err := control.discoverJobs("", filepath.Join(absoluteRoot, "jobs")); err != nil {
+	if err := control.discoverAgents("", filepath.Join(absoluteRoot, "agents")); err != nil {
 		journal.Close()
 		return nil, err
 	}
-	root := newRoot(absoluteRoot, jobs, control)
+	root := newRoot(absoluteRoot, agents, control)
 
 	timeout := time.Duration(0)
 	if !fskit.Available() {

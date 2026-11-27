@@ -8,27 +8,27 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/chativy/raf/internal/agent"
 	"github.com/chativy/raf/internal/event"
 	"github.com/chativy/raf/internal/identity"
-	"github.com/chativy/raf/internal/job"
 	"github.com/chativy/raf/internal/status"
 )
 
 func TestSteerHandleCommitsOnCloseAndReadsEmpty(t *testing.T) {
 	root := t.TempDir()
-	jobPath := "job-1"
-	jobDir := job.StoragePath(filepath.Join(root, "jobs"), jobPath)
-	if err := os.MkdirAll(jobDir, 0o755); err != nil {
+	agentPath := "agent-1"
+	agentDir := agent.StoragePath(filepath.Join(root, "agents"), agentPath)
+	if err := os.MkdirAll(agentDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	identities, err := identity.Open(root, 501)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := identities.Ensure(jobPath, 501); err != nil {
+	if _, err := identities.Ensure(agentPath, 501); err != nil {
 		t.Fatal(err)
 	}
-	if err := status.WriteWithIdentity(jobDir, status.Queued, "prompt committed", 45000, 45000, 501); err != nil {
+	if err := status.WriteWithIdentity(agentDir, status.Queued, "prompt committed", 45000, 45000, 501); err != nil {
 		t.Fatal(err)
 	}
 	journal, err := event.OpenJournal(root)
@@ -40,11 +40,11 @@ func TestSteerHandleCommitsOnCloseAndReadsEmpty(t *testing.T) {
 		journal:    journal,
 		identities: identities,
 		adminUID:   501,
-		jobsRoot:   filepath.Join(root, "jobs"),
+		agentsRoot: filepath.Join(root, "agents"),
 	}
 
 	handle := &steerHandle{
-		jobPath:   jobPath,
+		agentPath: agentPath,
 		control:   control,
 		callerUID: 501,
 		writable:  true,
@@ -69,7 +69,7 @@ func TestSteerHandleCommitsOnCloseAndReadsEmpty(t *testing.T) {
 		t.Fatalf("got %+v", decoded)
 	}
 
-	readOnly := &steerHandle{jobPath: jobPath, control: control, callerUID: 501}
+	readOnly := &steerHandle{agentPath: agentPath, control: control, callerUID: 501}
 	result, errno := readOnly.Read(context.Background(), make([]byte, 32), 0)
 	if errno != 0 || result == nil || result.Size() != 0 {
 		t.Fatalf("read result=%v errno=%v", result, errno)

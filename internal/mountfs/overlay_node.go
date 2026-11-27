@@ -16,13 +16,13 @@ type overlayNode struct {
 	fs.Inode
 	relative    string
 	overlayRoot *fs.Inode
-	jobDir      string
-	jobPath     string
+	agentDir    string
+	agentPath   string
 	control     *controller
 }
 
-func newOverlayNode(jobDir, jobPath string, control *controller) *overlayNode {
-	return &overlayNode{relative: ".", jobDir: jobDir, jobPath: jobPath, control: control}
+func newOverlayNode(agentDir, agentPath string, control *controller) *overlayNode {
+	return &overlayNode{relative: ".", agentDir: agentDir, agentPath: agentPath, control: control}
 }
 
 func (n *overlayNode) OnAdd(context.Context) {
@@ -31,8 +31,8 @@ func (n *overlayNode) OnAdd(context.Context) {
 	}
 }
 
-func (n *overlayNode) jobIdentityPath() string {
-	return n.jobPath
+func (n *overlayNode) agentIdentityPath() string {
+	return n.agentPath
 }
 
 func (n *overlayNode) relativePath() string {
@@ -47,18 +47,18 @@ func (n *overlayNode) relativePath() string {
 }
 
 func (n *overlayNode) currentLayers() (overlay.Layers, error) {
-	return n.control.layersFor(n.jobPath, n.jobDir)
+	return n.control.layersFor(n.agentPath, n.agentDir)
 }
 
 func (n *overlayNode) Access(ctx context.Context, mask uint32) syscall.Errno {
-	if n.control.authorized(ctx, n.jobPath, writeAccess(mask)) {
+	if n.control.authorized(ctx, n.agentPath, writeAccess(mask)) {
 		return 0
 	}
 	return accessDenied()
 }
 
 func (n *overlayNode) Getattr(ctx context.Context, handle fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
-	if !n.control.authorized(ctx, n.jobPath, false) {
+	if !n.control.authorized(ctx, n.agentPath, false) {
 		return accessDenied()
 	}
 	layers, err := n.currentLayers()
@@ -70,12 +70,12 @@ func (n *overlayNode) Getattr(ctx context.Context, handle fs.FileHandle, out *fu
 		return fs.ToErrno(err)
 	}
 	setStat(out, info)
-	applyOwner(&out.Attr, n.control.owner(n.jobPath))
+	applyOwner(&out.Attr, n.control.owner(n.agentPath))
 	return 0
 }
 
 func (n *overlayNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
-	if !n.control.authorized(ctx, n.jobPath, false) {
+	if !n.control.authorized(ctx, n.agentPath, false) {
 		return nil, accessDenied()
 	}
 	relative, err := childPath(n.relativePath(), name)
@@ -91,19 +91,19 @@ func (n *overlayNode) Lookup(ctx context.Context, name string, out *fuse.EntryOu
 		return nil, fs.ToErrno(err)
 	}
 	setEntry(out, info)
-	applyOwner(&out.Attr, n.control.owner(n.jobPath))
+	applyOwner(&out.Attr, n.control.owner(n.agentPath))
 	child := &overlayNode{
 		relative:    relative,
 		overlayRoot: n.overlayRoot,
-		jobDir:      n.jobDir,
-		jobPath:     n.jobPath,
+		agentDir:    n.agentDir,
+		agentPath:   n.agentPath,
 		control:     n.control,
 	}
 	return n.NewInode(ctx, child, stableAttr(info)), 0
 }
 
 func (n *overlayNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
-	if !n.control.authorized(ctx, n.jobPath, false) {
+	if !n.control.authorized(ctx, n.agentPath, false) {
 		return nil, accessDenied()
 	}
 	layers, err := n.currentLayers()
@@ -125,7 +125,7 @@ func (n *overlayNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno)
 }
 
 func (n *overlayNode) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint32, syscall.Errno) {
-	if !n.control.authorized(ctx, n.jobPath, writeOpen(flags)) {
+	if !n.control.authorized(ctx, n.agentPath, writeOpen(flags)) {
 		return nil, 0, accessDenied()
 	}
 	layers, err := n.currentLayers()
@@ -138,16 +138,16 @@ func (n *overlayNode) Open(ctx context.Context, flags uint32) (fs.FileHandle, ui
 		return nil, 0, fs.ToErrno(err)
 	}
 	if writeOpen(flags) {
-		if err := n.control.identities.Adopt(n.jobPath, filepath.Join(layers.Upper, relative)); err != nil {
+		if err := n.control.identities.Adopt(n.agentPath, filepath.Join(layers.Upper, relative)); err != nil {
 			file.Close()
 			return nil, 0, fs.ToErrno(err)
 		}
 	}
-	return newAuthorizedFile(fs.NewLoopbackFileFromOS(file), n.jobPath, n.control, flags), fuse.FOPEN_DIRECT_IO, 0
+	return newAuthorizedFile(fs.NewLoopbackFileFromOS(file), n.agentPath, n.control, flags), fuse.FOPEN_DIRECT_IO, 0
 }
 
 func (n *overlayNode) Create(ctx context.Context, name string, flags uint32, mode uint32, out *fuse.EntryOut) (*fs.Inode, fs.FileHandle, uint32, syscall.Errno) {
-	if !n.control.authorized(ctx, n.jobPath, true) {
+	if !n.control.authorized(ctx, n.agentPath, true) {
 		return nil, nil, 0, accessDenied()
 	}
 	layers, err := n.currentLayers()
@@ -169,24 +169,24 @@ func (n *overlayNode) Create(ctx context.Context, name string, flags uint32, mod
 		return nil, nil, 0, fs.ToErrno(err)
 	}
 	setEntry(out, info)
-	applyOwner(&out.Attr, n.control.owner(n.jobPath))
-	if err := n.control.identities.Adopt(n.jobPath, filepath.Join(layers.Upper, relative)); err != nil {
+	applyOwner(&out.Attr, n.control.owner(n.agentPath))
+	if err := n.control.identities.Adopt(n.agentPath, filepath.Join(layers.Upper, relative)); err != nil {
 		file.Close()
 		return nil, nil, 0, fs.ToErrno(err)
 	}
 	child := &overlayNode{
 		relative:    relative,
 		overlayRoot: n.overlayRoot,
-		jobDir:      n.jobDir,
-		jobPath:     n.jobPath,
+		agentDir:    n.agentDir,
+		agentPath:   n.agentPath,
 		control:     n.control,
 	}
 	inode := n.NewInode(ctx, child, stableAttr(info))
-	return inode, newAuthorizedFile(fs.NewLoopbackFileFromOS(file), n.jobPath, n.control, flags), fuse.FOPEN_DIRECT_IO, 0
+	return inode, newAuthorizedFile(fs.NewLoopbackFileFromOS(file), n.agentPath, n.control, flags), fuse.FOPEN_DIRECT_IO, 0
 }
 
 func (n *overlayNode) Mkdir(ctx context.Context, name string, mode uint32, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
-	if !n.control.authorized(ctx, n.jobPath, true) {
+	if !n.control.authorized(ctx, n.agentPath, true) {
 		return nil, accessDenied()
 	}
 	layers, err := n.currentLayers()
@@ -205,22 +205,22 @@ func (n *overlayNode) Mkdir(ctx context.Context, name string, mode uint32, out *
 		return nil, fs.ToErrno(err)
 	}
 	setEntry(out, info)
-	applyOwner(&out.Attr, n.control.owner(n.jobPath))
-	if err := n.control.identities.Adopt(n.jobPath, filepath.Join(layers.Upper, relative)); err != nil {
+	applyOwner(&out.Attr, n.control.owner(n.agentPath))
+	if err := n.control.identities.Adopt(n.agentPath, filepath.Join(layers.Upper, relative)); err != nil {
 		return nil, fs.ToErrno(err)
 	}
 	child := &overlayNode{
 		relative:    relative,
 		overlayRoot: n.overlayRoot,
-		jobDir:      n.jobDir,
-		jobPath:     n.jobPath,
+		agentDir:    n.agentDir,
+		agentPath:   n.agentPath,
 		control:     n.control,
 	}
 	return n.NewInode(ctx, child, stableAttr(info)), 0
 }
 
 func (n *overlayNode) Unlink(ctx context.Context, name string) syscall.Errno {
-	if !n.control.authorized(ctx, n.jobPath, true) {
+	if !n.control.authorized(ctx, n.agentPath, true) {
 		return accessDenied()
 	}
 	relative, err := childPath(n.relativePath(), name)
@@ -235,7 +235,7 @@ func (n *overlayNode) Unlink(ctx context.Context, name string) syscall.Errno {
 }
 
 func (n *overlayNode) Rmdir(ctx context.Context, name string) syscall.Errno {
-	if !n.control.authorized(ctx, n.jobPath, true) {
+	if !n.control.authorized(ctx, n.agentPath, true) {
 		return accessDenied()
 	}
 	relative, err := childPath(n.relativePath(), name)
@@ -250,11 +250,11 @@ func (n *overlayNode) Rmdir(ctx context.Context, name string) syscall.Errno {
 }
 
 func (n *overlayNode) Rename(ctx context.Context, name string, newParent fs.InodeEmbedder, newName string, flags uint32) syscall.Errno {
-	if !n.control.authorized(ctx, n.jobPath, true) {
+	if !n.control.authorized(ctx, n.agentPath, true) {
 		return accessDenied()
 	}
 	parent, ok := newParent.(*overlayNode)
-	if !ok || !sameJob(n.jobPath, parent.jobPath) {
+	if !ok || !sameAgent(n.agentPath, parent.agentPath) {
 		return syscall.EXDEV
 	}
 	oldRelative, err := childPath(n.relativePath(), name)
@@ -269,7 +269,7 @@ func (n *overlayNode) Rename(ctx context.Context, name string, newParent fs.Inod
 }
 
 func (n *overlayNode) Readlink(ctx context.Context) ([]byte, syscall.Errno) {
-	if !n.control.authorized(ctx, n.jobPath, false) {
+	if !n.control.authorized(ctx, n.agentPath, false) {
 		return nil, accessDenied()
 	}
 	layers, err := n.currentLayers()
@@ -284,7 +284,7 @@ func (n *overlayNode) Readlink(ctx context.Context) ([]byte, syscall.Errno) {
 }
 
 func (n *overlayNode) Opendir(ctx context.Context) syscall.Errno {
-	if !n.control.authorized(ctx, n.jobPath, false) {
+	if !n.control.authorized(ctx, n.agentPath, false) {
 		return accessDenied()
 	}
 	return 0
@@ -304,7 +304,7 @@ func (n *overlayNode) Statfs(ctx context.Context, out *fuse.StatfsOut) syscall.E
 }
 
 func (n *overlayNode) Setattr(ctx context.Context, handle fs.FileHandle, input *fuse.SetAttrIn, out *fuse.AttrOut) syscall.Errno {
-	if !n.control.authorized(ctx, n.jobPath, true) {
+	if !n.control.authorized(ctx, n.agentPath, true) {
 		return accessDenied()
 	}
 	layers, err := n.currentLayers()

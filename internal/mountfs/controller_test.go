@@ -7,18 +7,18 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/chativy/raf/internal/agent"
 	"github.com/chativy/raf/internal/event"
 	"github.com/chativy/raf/internal/identity"
-	"github.com/chativy/raf/internal/job"
 	"github.com/chativy/raf/internal/overlay"
 	"github.com/chativy/raf/internal/status"
 )
 
-func TestCommitPromptValidatesReferencesAndQueuesJob(t *testing.T) {
+func TestCommitPromptValidatesReferencesAndQueuesAgent(t *testing.T) {
 	root := t.TempDir()
-	jobDir := filepath.Join(root, "jobs", "job-1")
+	agentDir := filepath.Join(root, "agents", "agent-1")
 	lower := filepath.Join(root, "lower")
-	if err := os.MkdirAll(jobDir, 0o755); err != nil {
+	if err := os.MkdirAll(agentDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(lower, 0o755); err != nil {
@@ -27,7 +27,7 @@ func TestCommitPromptValidatesReferencesAndQueuesJob(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(lower, "config.json"), []byte(`{}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(jobDir, job.TemplateFileName), []byte(lower+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(agentDir, agent.TemplateFileName), []byte(lower+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(lower, "spec.md"), []byte("spec"), 0o644); err != nil {
@@ -43,14 +43,14 @@ func TestCommitPromptValidatesReferencesAndQueuesJob(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := identities.Ensure("job-1", 501); err != nil {
+	if _, err := identities.Ensure("agent-1", 501); err != nil {
 		t.Fatal(err)
 	}
-	control := &controller{journal: journal, identities: identities, adminUID: 501, jobsRoot: filepath.Join(root, "jobs")}
-	if err := control.commitPrompt("job-1", jobDir, "read @./spec.md", 501); err != nil {
+	control := &controller{journal: journal, identities: identities, adminUID: 501, agentsRoot: filepath.Join(root, "agents")}
+	if err := control.commitPrompt("agent-1", agentDir, "read @./spec.md", 501); err != nil {
 		t.Fatal(err)
 	}
-	record, err := status.Read(jobDir)
+	record, err := status.Read(agentDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,9 +77,9 @@ func TestCommitPromptValidatesReferencesAndQueuesJob(t *testing.T) {
 
 func TestCommitPromptRejectsMissingReference(t *testing.T) {
 	root := t.TempDir()
-	jobDir := filepath.Join(root, "jobs", "job-1")
+	agentDir := filepath.Join(root, "agents", "agent-1")
 	lower := filepath.Join(root, "lower")
-	if err := os.MkdirAll(jobDir, 0o755); err != nil {
+	if err := os.MkdirAll(agentDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(lower, 0o755); err != nil {
@@ -88,7 +88,7 @@ func TestCommitPromptRejectsMissingReference(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(lower, "config.json"), []byte(`{}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(jobDir, job.TemplateFileName), []byte(lower+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(agentDir, agent.TemplateFileName), []byte(lower+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -101,14 +101,14 @@ func TestCommitPromptRejectsMissingReference(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := identities.Ensure("job-1", 501); err != nil {
+	if _, err := identities.Ensure("agent-1", 501); err != nil {
 		t.Fatal(err)
 	}
-	control := &controller{journal: journal, identities: identities, adminUID: 501, jobsRoot: filepath.Join(root, "jobs")}
-	if err := control.commitPrompt("job-1", jobDir, "read @./missing.md", 501); err == nil {
+	control := &controller{journal: journal, identities: identities, adminUID: 501, agentsRoot: filepath.Join(root, "agents")}
+	if err := control.commitPrompt("agent-1", agentDir, "read @./missing.md", 501); err == nil {
 		t.Fatal("missing attachment was accepted")
 	}
-	record, err := status.Read(jobDir)
+	record, err := status.Read(agentDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,9 +117,9 @@ func TestCommitPromptRejectsMissingReference(t *testing.T) {
 	}
 }
 
-func TestDiscoverJobsAllocatesNestedIdentitiesAndStatus(t *testing.T) {
+func TestDiscoverAgentsAllocatesNestedIdentitiesAndStatus(t *testing.T) {
 	root := t.TempDir()
-	childDir := filepath.Join(root, "jobs", "actual", "jobs", "child")
+	childDir := filepath.Join(root, "agents", "actual", "agents", "child")
 	if err := os.MkdirAll(childDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -130,9 +130,9 @@ func TestDiscoverJobsAllocatesNestedIdentitiesAndStatus(t *testing.T) {
 	control := &controller{
 		identities: identities,
 		adminUID:   501,
-		jobsRoot:   filepath.Join(root, "jobs"),
+		agentsRoot: filepath.Join(root, "agents"),
 	}
-	if err := control.discoverJobs("", control.jobsRoot); err != nil {
+	if err := control.discoverAgents("", control.agentsRoot); err != nil {
 		t.Fatal(err)
 	}
 	parent, exists := identities.Record("actual")
@@ -157,74 +157,74 @@ func TestDiscoverJobsAllocatesNestedIdentitiesAndStatus(t *testing.T) {
 
 func TestEnsurePhysicalControlsCreatesEmptyBootstrap(t *testing.T) {
 	root := t.TempDir()
-	jobPath := "job-1"
-	jobDir := job.StoragePath(filepath.Join(root, "jobs"), jobPath)
-	if err := os.MkdirAll(jobDir, 0o755); err != nil {
+	agentPath := "agent-1"
+	agentDir := agent.StoragePath(filepath.Join(root, "agents"), agentPath)
+	if err := os.MkdirAll(agentDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	identities, err := identity.Open(root, 501)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := identities.Ensure(jobPath, 501); err != nil {
+	if _, err := identities.Ensure(agentPath, 501); err != nil {
 		t.Fatal(err)
 	}
 	control := &controller{
 		journal:    nil,
 		identities: identities,
 		adminUID:   501,
-		jobsRoot:   filepath.Join(root, "jobs"),
+		agentsRoot: filepath.Join(root, "agents"),
 	}
-	if err := control.ensurePhysicalControls(jobPath); err != nil {
+	if err := control.ensurePhysicalControls(agentPath); err != nil {
 		t.Fatal(err)
 	}
-	if info, err := os.Stat(filepath.Join(jobDir, job.TemplateFileName)); err != nil || !info.Mode().IsRegular() || info.Size() != 0 {
+	if info, err := os.Stat(filepath.Join(agentDir, agent.TemplateFileName)); err != nil || !info.Mode().IsRegular() || info.Size() != 0 {
 		t.Fatalf("template placeholder: info=%v err=%v", info, err)
 	}
-	if info, err := os.Stat(filepath.Join(jobDir, job.SteerFileName)); err != nil || !info.Mode().IsRegular() || info.Size() != 0 {
+	if info, err := os.Stat(filepath.Join(agentDir, agent.SteerFileName)); err != nil || !info.Mode().IsRegular() || info.Size() != 0 {
 		t.Fatalf("steer placeholder: info=%v err=%v", info, err)
 	}
-	if _, err := os.Stat(filepath.Join(root, "templates", "repository", job.ConfigFileName)); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(root, "templates", "repository", agent.ConfigFileName)); !os.IsNotExist(err) {
 		t.Fatalf("default template was created: %v", err)
 	}
 }
 
 func TestInquiryVisibleOnlyWhileWaiting(t *testing.T) {
-	jobDir := t.TempDir()
+	agentDir := t.TempDir()
 	control := &controller{}
-	if err := status.Write(jobDir, status.Running, "running"); err != nil {
+	if err := status.Write(agentDir, status.Running, "running"); err != nil {
 		t.Fatal(err)
 	}
-	if control.inquiryVisible(jobDir) {
+	if control.inquiryVisible(agentDir) {
 		t.Fatal("inquiry is visible while running")
 	}
-	if err := status.Write(jobDir, status.Waiting, "tool waiting"); err != nil {
+	if err := status.Write(agentDir, status.Waiting, "tool waiting"); err != nil {
 		t.Fatal(err)
 	}
-	if control.inquiryVisible(jobDir) {
+	if control.inquiryVisible(agentDir) {
 		t.Fatal("inquiry is visible for non-inquiry waiting")
 	}
-	if err := status.Write(jobDir, status.Waiting, "inquiry inquiry-1"); err != nil {
+	if err := status.Write(agentDir, status.Waiting, "inquiry inquiry-1"); err != nil {
 		t.Fatal(err)
 	}
-	if !control.inquiryVisible(jobDir) {
+	if !control.inquiryVisible(agentDir) {
 		t.Fatal("inquiry is hidden during inquiry waiting")
 	}
-	if err := status.Write(jobDir, status.Done, "done"); err != nil {
+	if err := status.Write(agentDir, status.Done, "done"); err != nil {
 		t.Fatal(err)
 	}
-	if control.inquiryVisible(jobDir) {
+	if control.inquiryVisible(agentDir) {
 		t.Fatal("inquiry is visible after done")
 	}
 }
 
 func TestConfigChangeRefreshesCachedOverlay(t *testing.T) {
 	root := t.TempDir()
-	jobPath := "job-1"
-	jobDir := job.StoragePath(filepath.Join(root, "jobs"), jobPath)
+	agentPath := "agent-1"
+	agentDir := agent.StoragePath(filepath.Join(root, "agents"), agentPath)
 	first := filepath.Join(root, "first")
 	second := filepath.Join(root, "second")
-	for _, directory := range []string{jobDir, first, second} {
+	for _, directory := range []string{agentDir, first, second} {
 		if err := os.MkdirAll(directory, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -236,10 +236,10 @@ func TestConfigChangeRefreshesCachedOverlay(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeTemplate := func(directory string) {
-		if err := os.WriteFile(filepath.Join(directory, job.ConfigFileName), []byte(`{}`), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(directory, agent.ConfigFileName), []byte(`{}`), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(jobDir, job.TemplateFileName), []byte(directory+"\n"), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(agentDir, agent.TemplateFileName), []byte(directory+"\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -248,8 +248,8 @@ func TestConfigChangeRefreshesCachedOverlay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	control := &controller{identities: identities, adminUID: 501, jobsRoot: filepath.Join(root, "jobs")}
-	layers, err := control.layersFor(jobPath, jobDir)
+	control := &controller{identities: identities, adminUID: 501, agentsRoot: filepath.Join(root, "agents")}
+	layers, err := control.layersFor(agentPath, agentDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,7 +258,7 @@ func TestConfigChangeRefreshesCachedOverlay(t *testing.T) {
 	}
 
 	writeTemplate(second)
-	layers, err = control.layersFor(jobPath, jobDir)
+	layers, err = control.layersFor(agentPath, agentDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,25 +278,25 @@ func hasEntry(entries []overlay.Entry, name string) bool {
 
 func TestTemplateBootstrapSelectsLowerAndConfig(t *testing.T) {
 	root := t.TempDir()
-	jobPath := "job-1"
-	jobDir := job.StoragePath(filepath.Join(root, "jobs"), jobPath)
+	agentPath := "agent-1"
+	agentDir := agent.StoragePath(filepath.Join(root, "agents"), agentPath)
 	templateDir := filepath.Join(root, "template")
-	for _, directory := range []string{jobDir, templateDir} {
+	for _, directory := range []string{agentDir, templateDir} {
 		if err := os.MkdirAll(directory, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
 	templateConfig := `{"maxTurns":17}`
-	if err := os.WriteFile(filepath.Join(templateDir, job.ConfigFileName), []byte(templateConfig), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(templateDir, agent.ConfigFileName), []byte(templateConfig), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(templateDir, "input.txt"), []byte("template"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(jobDir, job.ConfigFileName), []byte(`{"maxTurns":3}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(agentDir, agent.ConfigFileName), []byte(`{"maxTurns":3}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(jobDir, job.TemplateFileName), []byte(templateDir+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(agentDir, agent.TemplateFileName), []byte(templateDir+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -304,8 +304,8 @@ func TestTemplateBootstrapSelectsLowerAndConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	control := &controller{identities: identities, adminUID: 501, jobsRoot: filepath.Join(root, "jobs")}
-	layers, err := control.layersFor(jobPath, jobDir)
+	control := &controller{identities: identities, adminUID: 501, agentsRoot: filepath.Join(root, "agents")}
+	layers, err := control.layersFor(agentPath, agentDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -315,7 +315,7 @@ func TestTemplateBootstrapSelectsLowerAndConfig(t *testing.T) {
 	if data, err := os.ReadFile(filepath.Join(templateDir, "input.txt")); err != nil || string(data) != "template" {
 		t.Fatalf("template input = %q, %v", data, err)
 	}
-	config, _, err := control.loadWorkspace(jobDir)
+	config, _, err := control.loadWorkspace(agentDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -324,33 +324,33 @@ func TestTemplateBootstrapSelectsLowerAndConfig(t *testing.T) {
 	}
 }
 
-func TestTemplateConfigCopiesUpToJobUpper(t *testing.T) {
+func TestTemplateConfigCopiesUpToAgentUpper(t *testing.T) {
 	root := t.TempDir()
-	jobPath := "job-1"
-	jobDir := job.StoragePath(filepath.Join(root, "jobs"), jobPath)
+	agentPath := "agent-1"
+	agentDir := agent.StoragePath(filepath.Join(root, "agents"), agentPath)
 	templateDir := filepath.Join(root, "template")
-	for _, directory := range []string{jobDir, templateDir} {
+	for _, directory := range []string{agentDir, templateDir} {
 		if err := os.MkdirAll(directory, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
 	original := `{"maxTurns":11}`
-	if err := os.WriteFile(filepath.Join(templateDir, job.ConfigFileName), []byte(original), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(templateDir, agent.ConfigFileName), []byte(original), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(jobDir, job.TemplateFileName), []byte(templateDir+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(agentDir, agent.TemplateFileName), []byte(templateDir+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	identities, err := identity.Open(root, 501)
 	if err != nil {
 		t.Fatal(err)
 	}
-	control := &controller{identities: identities, adminUID: 501, jobsRoot: filepath.Join(root, "jobs")}
-	layers, err := control.layersFor(jobPath, jobDir)
+	control := &controller{identities: identities, adminUID: 501, agentsRoot: filepath.Join(root, "agents")}
+	layers, err := control.layersFor(agentPath, agentDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	file, err := layers.Open(job.ConfigFileName, os.O_WRONLY|os.O_TRUNC)
+	file, err := layers.Open(agent.ConfigFileName, os.O_WRONLY|os.O_TRUNC)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -361,13 +361,13 @@ func TestTemplateConfigCopiesUpToJobUpper(t *testing.T) {
 	if err := file.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if data, err := os.ReadFile(filepath.Join(templateDir, job.ConfigFileName)); err != nil || string(data) != original {
+	if data, err := os.ReadFile(filepath.Join(templateDir, agent.ConfigFileName)); err != nil || string(data) != original {
 		t.Fatalf("template config changed: %q, %v", data, err)
 	}
-	if data, err := os.ReadFile(filepath.Join(jobDir, job.UpperDirName, job.ConfigFileName)); err != nil || string(data) != replacement {
+	if data, err := os.ReadFile(filepath.Join(agentDir, agent.UpperDirName, agent.ConfigFileName)); err != nil || string(data) != replacement {
 		t.Fatalf("upper config = %q, %v", data, err)
 	}
-	config, _, err := control.loadWorkspace(jobDir)
+	config, _, err := control.loadWorkspace(agentDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -378,23 +378,23 @@ func TestTemplateConfigCopiesUpToJobUpper(t *testing.T) {
 
 func TestTemplateWithoutConfigAllowsUpperConfig(t *testing.T) {
 	root := t.TempDir()
-	jobPath := "job-1"
-	jobDir := job.StoragePath(filepath.Join(root, "jobs"), jobPath)
+	agentPath := "agent-1"
+	agentDir := agent.StoragePath(filepath.Join(root, "agents"), agentPath)
 	templateDir := filepath.Join(root, "template")
-	for _, directory := range []string{jobDir, templateDir} {
+	for _, directory := range []string{agentDir, templateDir} {
 		if err := os.MkdirAll(directory, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(jobDir, job.TemplateFileName), []byte(templateDir+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(agentDir, agent.TemplateFileName), []byte(templateDir+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	identities, err := identity.Open(root, 501)
 	if err != nil {
 		t.Fatal(err)
 	}
-	control := &controller{identities: identities, adminUID: 501, jobsRoot: filepath.Join(root, "jobs")}
-	layers, err := control.layersFor(jobPath, jobDir)
+	control := &controller{identities: identities, adminUID: 501, agentsRoot: filepath.Join(root, "agents")}
+	layers, err := control.layersFor(agentPath, agentDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -405,20 +405,20 @@ func TestTemplateWithoutConfigAllowsUpperConfig(t *testing.T) {
 	if layers.Lower != expectedLower {
 		t.Fatalf("lower = %q, want %q", layers.Lower, expectedLower)
 	}
-	config, _, err := control.loadWorkspace(jobDir)
+	config, _, err := control.loadWorkspace(agentDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if config.Version != 1 {
 		t.Fatalf("default config version = %d", config.Version)
 	}
-	if err := os.MkdirAll(filepath.Join(jobDir, job.UpperDirName), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(agentDir, agent.UpperDirName), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(jobDir, job.UpperDirName, job.ConfigFileName), []byte(`{"maxTurns":23}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(agentDir, agent.UpperDirName, agent.ConfigFileName), []byte(`{"maxTurns":23}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	config, _, err = control.loadWorkspace(jobDir)
+	config, _, err = control.loadWorkspace(agentDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -427,119 +427,119 @@ func TestTemplateWithoutConfigAllowsUpperConfig(t *testing.T) {
 	}
 }
 
-func TestEmptyTemplateUsesJobLocalWorkspace(t *testing.T) {
+func TestEmptyTemplateUsesAgentLocalWorkspace(t *testing.T) {
 	root := t.TempDir()
-	jobPath := "job-1"
-	jobDir := job.StoragePath(filepath.Join(root, "jobs"), jobPath)
-	if err := os.MkdirAll(jobDir, 0o755); err != nil {
+	agentPath := "agent-1"
+	agentDir := agent.StoragePath(filepath.Join(root, "agents"), agentPath)
+	if err := os.MkdirAll(agentDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(jobDir, job.TemplateFileName), nil, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(agentDir, agent.TemplateFileName), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	identities, err := identity.Open(root, 501)
 	if err != nil {
 		t.Fatal(err)
 	}
-	control := &controller{identities: identities, adminUID: 501, jobsRoot: filepath.Join(root, "jobs")}
-	layers, err := control.layersFor(jobPath, jobDir)
+	control := &controller{identities: identities, adminUID: 501, agentsRoot: filepath.Join(root, "agents")}
+	layers, err := control.layersFor(agentPath, agentDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	expectedLower, err := filepath.EvalSymlinks(filepath.Join(jobDir, job.EmptyLowerDirName))
+	expectedLower, err := filepath.EvalSymlinks(filepath.Join(agentDir, agent.EmptyLowerDirName))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if layers.Lower != expectedLower {
 		t.Fatalf("lower = %q, want %q", layers.Lower, expectedLower)
 	}
-	if config, _, err := control.loadWorkspace(jobDir); err != nil || config.Version != 1 {
+	if config, _, err := control.loadWorkspace(agentDir); err != nil || config.Version != 1 {
 		t.Fatalf("loadWorkspace config=%+v err=%v", config, err)
 	}
 }
 
 func TestInvalidTemplateConfigRemainsEditable(t *testing.T) {
 	root := t.TempDir()
-	jobPath := "job-1"
-	jobDir := job.StoragePath(filepath.Join(root, "jobs"), jobPath)
+	agentPath := "agent-1"
+	agentDir := agent.StoragePath(filepath.Join(root, "agents"), agentPath)
 	templateDir := filepath.Join(root, "template")
-	for _, directory := range []string{jobDir, templateDir} {
+	for _, directory := range []string{agentDir, templateDir} {
 		if err := os.MkdirAll(directory, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
 	invalid := `{"maxTurns":`
-	if err := os.WriteFile(filepath.Join(templateDir, job.ConfigFileName), []byte(invalid), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(templateDir, agent.ConfigFileName), []byte(invalid), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(jobDir, job.TemplateFileName), []byte(templateDir+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(agentDir, agent.TemplateFileName), []byte(templateDir+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	identities, err := identity.Open(root, 501)
 	if err != nil {
 		t.Fatal(err)
 	}
-	control := &controller{identities: identities, adminUID: 501, jobsRoot: filepath.Join(root, "jobs")}
-	layers, err := control.layersFor(jobPath, jobDir)
+	control := &controller{identities: identities, adminUID: 501, agentsRoot: filepath.Join(root, "agents")}
+	layers, err := control.layersFor(agentPath, agentDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(filepath.Join(layers.Lower, job.ConfigFileName))
+	data, err := os.ReadFile(filepath.Join(layers.Lower, agent.ConfigFileName))
 	if err != nil || string(data) != invalid {
 		t.Fatalf("config = %q, %v", data, err)
 	}
-	if _, _, err := control.loadWorkspace(jobDir); err == nil {
+	if _, _, err := control.loadWorkspace(agentDir); err == nil {
 		t.Fatal("invalid config passed workspace validation")
 	}
 }
 
-func TestStateCommandRunsInJobDirectory(t *testing.T) {
+func TestStateCommandRunsInAgentDirectory(t *testing.T) {
 	root := t.TempDir()
-	jobPath := "job-1"
-	jobDir := job.StoragePath(filepath.Join(root, "jobs"), jobPath)
+	agentPath := "agent-1"
+	agentDir := agent.StoragePath(filepath.Join(root, "agents"), agentPath)
 	lower := filepath.Join(root, "lower")
-	for _, directory := range []string{jobDir, lower} {
+	for _, directory := range []string{agentDir, lower} {
 		if err := os.MkdirAll(directory, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	script := filepath.Join(jobDir, "done-hook.sh")
+	script := filepath.Join(agentDir, "done-hook.sh")
 	content := `#!/bin/sh
-printf '%s\n' "$PWD|$REACTIVEFUSE_JOB|$REACTIVEFUSE_STATE|$REACTIVEFUSE_PREVIOUS_STATE|$REACTIVEFUSE_REASON|$*" > hook-result
+printf '%s\n' "$PWD|$REACTIVEFUSE_AGENT|$REACTIVEFUSE_STATE|$REACTIVEFUSE_PREVIOUS_STATE|$REACTIVEFUSE_REASON|$*" > hook-result
 `
 	if err := os.WriteFile(script, []byte(content), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	config := `{"stateCommands":{"done":["./done-hook.sh","--custom"]}}`
-	if err := os.WriteFile(filepath.Join(lower, job.ConfigFileName), []byte(config), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(lower, agent.ConfigFileName), []byte(config), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(jobDir, job.TemplateFileName), []byte(lower+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(agentDir, agent.TemplateFileName), []byte(lower+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := status.Write(jobDir, status.Running, "working"); err != nil {
+	if err := status.Write(agentDir, status.Running, "working"); err != nil {
 		t.Fatal(err)
 	}
 	identities, err := identity.Open(root, 501)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := identities.Ensure(jobPath, 501); err != nil {
+	if _, err := identities.Ensure(agentPath, 501); err != nil {
 		t.Fatal(err)
 	}
-	control := &controller{identities: identities, adminUID: 501, jobsRoot: filepath.Join(root, "jobs")}
-	if err := control.writeStatus(jobPath, jobDir, status.Done, "finished"); err != nil {
+	control := &controller{identities: identities, adminUID: 501, agentsRoot: filepath.Join(root, "agents")}
+	if err := control.writeStatus(agentPath, agentDir, status.Done, "finished"); err != nil {
 		t.Fatal(err)
 	}
-	result, err := os.ReadFile(filepath.Join(jobDir, "hook-result"))
+	result, err := os.ReadFile(filepath.Join(agentDir, "hook-result"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	realJobDir, err := filepath.EvalSymlinks(jobDir)
+	realAgentDir, err := filepath.EvalSymlinks(agentDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	expected := realJobDir + "|job-1|done|running|finished|--custom --job job-1 --state done --previous-state running --reason finished --job-dir " + jobDir + "\n"
+	expected := realAgentDir + "|agent-1|done|running|finished|--custom --agent agent-1 --state done --previous-state running --reason finished --agent-dir " + agentDir + "\n"
 	if string(result) != expected {
 		t.Fatalf("hook result = %q, want %q", result, expected)
 	}
@@ -556,8 +556,8 @@ func TestRuntimeExclusionsHideStateAndMount(t *testing.T) {
 		}
 	}
 	control := &controller{
-		jobsRoot:  filepath.Join(stateRoot, "jobs"),
-		mountRoot: mountRoot,
+		agentsRoot: filepath.Join(stateRoot, "agents"),
+		mountRoot:  mountRoot,
 	}
 	excluded, err := control.runtimeExclusions(lower)
 	if err != nil {
@@ -579,8 +579,8 @@ func TestRuntimeExclusionsAllowStateTemplates(t *testing.T) {
 		t.Fatal(err)
 	}
 	control := &controller{
-		jobsRoot:  filepath.Join(stateRoot, "jobs"),
-		mountRoot: filepath.Join(root, "mount"),
+		agentsRoot: filepath.Join(stateRoot, "agents"),
+		mountRoot:  filepath.Join(root, "mount"),
 	}
 	excluded, err := control.runtimeExclusions(templates)
 	if err != nil {

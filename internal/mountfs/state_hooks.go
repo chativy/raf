@@ -1,4 +1,4 @@
-// State hooks run configured commands after a job changes status.
+// State hooks run configured commands after an agent changes status.
 package mountfs
 
 import (
@@ -7,44 +7,44 @@ import (
 	"os/exec"
 	"path/filepath"
 
-	"github.com/chativy/raf/internal/job"
+	"github.com/chativy/raf/internal/agent"
 	"github.com/chativy/raf/internal/status"
 )
 
-func (c *controller) runStateCommand(jobPath, jobDir string, previous, next status.Status, reason string) {
-	config, _, err := c.loadWorkspace(jobDir)
+func (c *controller) runStateCommand(agentPath, agentDir string, previous, next status.Status, reason string) {
+	config, _, err := c.loadWorkspace(agentDir)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "[state %s] load config: %v\n", jobPath, err)
+		fmt.Fprintf(os.Stderr, "[state %s] load config: %v\n", agentPath, err)
 		return
 	}
 	command := config.StateCommands[string(next)]
 	if len(command) == 0 {
 		return
 	}
-	jobDirectory := jobDir
+	agentDirectory := agentDir
 	if c.mountRoot != "" {
-		jobDirectory = filepath.Join(c.mountRoot, "jobs", job.StorageRelative(jobPath))
+		agentDirectory = filepath.Join(c.mountRoot, "agents", agent.StorageRelative(agentPath))
 	}
 	args := append([]string(nil), command[1:]...)
 	args = append(args,
-		"--job", jobPath,
+		"--agent", agentPath,
 		"--state", string(next),
 		"--previous-state", string(previous),
 		"--reason", reason,
-		"--job-dir", jobDirectory,
+		"--agent-dir", agentDirectory,
 	)
 	process := exec.Command(command[0], args...)
-	process.Dir = jobDirectory
+	process.Dir = agentDirectory
 	process.Env = append(os.Environ(),
-		"REACTIVEFUSE_JOB="+jobPath,
+		"REACTIVEFUSE_AGENT="+agentPath,
 		"REACTIVEFUSE_STATE="+string(next),
 		"REACTIVEFUSE_PREVIOUS_STATE="+string(previous),
 		"REACTIVEFUSE_REASON="+reason,
-		"REACTIVEFUSE_JOB_DIR="+jobDirectory,
+		"REACTIVEFUSE_AGENT_DIR="+agentDirectory,
 	)
 	process.Stdout = os.Stdout
 	process.Stderr = os.Stderr
 	if err := process.Run(); err != nil {
-		fmt.Fprintf(os.Stderr, "[state %s] %s command: %v\n", jobPath, next, err)
+		fmt.Fprintf(os.Stderr, "[state %s] %s command: %v\n", agentPath, next, err)
 	}
 }

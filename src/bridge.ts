@@ -1,4 +1,4 @@
-// The bridge tails committed filesystem events and routes them to one durable worker per job.
+// The bridge tails committed filesystem events and routes them to one durable worker per agent.
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { access, chmod, chown, mkdir, open, readFile, unlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -6,8 +6,8 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { JournalTail } from "./journal.ts";
 import { readIdentity } from "./identity.ts";
-import { backingJobDir, mountedJobDir, sessionDir } from "./paths.ts";
-import type { JobConfig, JobIdentity, JournalEvent, WorkerCommand, WorkerMessage } from "./protocol.ts";
+import { backingAgentDir, mountedAgentDir, sessionDir } from "./paths.ts";
+import type { AgentConfig, AgentIdentity, JournalEvent, WorkerCommand, WorkerMessage } from "./protocol.ts";
 import { StateFiles } from "./state-files.ts";
 
 const INSTALLED_HELPER = "/usr/local/libexec/reactivefuse-exec";
@@ -25,7 +25,7 @@ export type BridgeOptions = {
 export class Bridge {
   readonly #options: BridgeOptions;
   readonly #tail: JournalTail;
-  readonly #workers = new Map<string, JobWorker>();
+  readonly #workers = new Map<string, AgentWorker>();
   readonly #lockPath: string;
   #stopped = false;
 
@@ -41,7 +41,7 @@ export class Bridge {
   async run(): Promise<void> {
     await this.#acquireLock();
     try {
-      await this.#recoverActiveJobs();
+      await this.#recoverActiveAgents();
       while (!this.#stopped) {
         const batch = await this.#tail.read();
         for (const event of batch.events) await this.#handle(event);
@@ -63,18 +63,18 @@ export class Bridge {
   async #handle(event: JournalEvent): Promise<void> {
     if (event.kind !== "prompt" && event.kind !== "steer") return;
     try {
-      const existing = this.#workers.get(event.jobId);
-      const worker = existing ?? (await this.#workerFor(event.jobId));
+      const existing = this.#workers.get(event.agentId);
+      const worker = existing ?? (await this.#workerFor(event.agentId));
       await worker.send({ type: event.kind, event });
     } catch (error) {
-      await this.#markWorkerFailure(event.jobId, error);
+      await this.#markWorkerFailure(event.agentId, error);
     }
   }
 
-  async #workerFor(jobId: string): Promise<JobWorker> {
-    const existing = this.#workers.get(jobId);
+  async #workerFor(agentId: string): Promise<AgentWorker> {
+    const existing = this.#workers.get(agentId);
     if (existing?.alive) return existing;
-    const identity = await readIdentity(this.#options.stateRoot, jobId);
+    const identity = await readIdentity(this.#options.stateRoot, agentId);
     const workerPath =
       this.#options.workerPath ?? fileURLToPath(new URL("./worker.ts", import.meta.url));
     const execPath =
@@ -85,10 +85,10 @@ export class Bridge {
         ? INSTALLED_HELPER
         : undefined);
     if (execPath === undefined) {
-      await prepareSession(this.#options.stateRoot, jobId, identity, process.geteuid?.() === 0);
+      await prepareSession(this.#options.stateRoot, agentId, identity, process.geteuid?.() === 0);
     }
-    const worker = new JobWorker(
-      jobId,
+    const worker = new AgentWorker(
+      agentId,
       identity,
       {
         ...this.#options,
@@ -97,25 +97,25 @@ export class Bridge {
       },
       workerPath,
     );
-    this.#workers.set(jobId, worker);
+    this.#workers.set(agentId, worker);
     worker.onExit(() => {
-      if (this.#workers.get(jobId) === worker) this.#workers.delete(jobId);
+      if (this.#workers.get(agentId) === worker) this.#workers.delete(agentId);
     });
     try {
       await worker.ready();
     } catch (error) {
-      if (this.#workers.get(jobId) === worker) this.#workers.delete(jobId);
+      if (this.#workers.get(agentId) === worker) this.#workers.delete(agentId);
       throw error;
     }
     return worker;
   }
 
-  async #recoverActiveJobs(): Promise<void> {
-    let identities: { readonly records: readonly JobIdentity[] };
+  async #recoverActiveAgents(): Promise<void> {
+    let identities: { readonly records: readonly AgentIdentity[] };
     try {
       identities = JSON.parse(
         await readFile(join(this.#options.stateRoot, ".reactivefuse", "identities.json"), "utf8"),
-      ) as { readonly records: readonly JobIdentity[] };
+      ) as { readonly records: readonly AgentIdentity[] };
     } catch (error) {
       if (isMissing(error)) return;
       throw error;
@@ -123,7 +123,7 @@ export class Bridge {
     for (const identity of identities.records) {
       try {
         const status = JSON.parse(
-          await readFile(join(backingJobDir(this.#options.stateRoot, identity.path), "status.json"), "utf8"),
+          await readFile(join(backingAgentDir(this.#options.stateRoot, identity.path), "status.json"), "utf8"),
         ) as { readonly status?: unknown };
         if (status.status !== "queued" && status.status !== "running" && status.status !== "waiting") {
           continue;
@@ -147,7 +147,7 @@ export class Bridge {
     }
   }
 
-  async #committedPrompt(jobId: string): Promise<JournalEvent | undefined> {
+  async #committedPrompt(agentId: string): Promise<JournalEvent | undefined> {
     const journal = join(this.#options.stateRoot, ".reactivefuse", "events.jsonl");
     const cursorPath = join(this.#options.stateRoot, ".reactivefuse", "bridge-cursor.json");
     let offset = 0;
@@ -167,25 +167,25 @@ export class Bridge {
       } catch {
         continue;
       }
-      if (event.kind === "prompt" && event.jobId === jobId) latest = event;
+      if (event.kind === "prompt" && event.agentId === agentId) latest = event;
     }
     return latest;
   }
 
-  async #markWorkerFailure(jobId: string, error: unknown): Promise<void> {
-    const message = `unable to start job worker: ${errorText(error)}`;
-    process.stderr.write(`[bridge] ${jobId}: ${message}\n`);
+  async #markWorkerFailure(agentId: string, error: unknown): Promise<void> {
+    const message = `unable to start agent worker: ${errorText(error)}`;
+    process.stderr.write(`[bridge] ${agentId}: ${message}\n`);
     try {
-      const identity = await readIdentity(this.#options.stateRoot, jobId);
-      const jobDir = mountedJobDir(this.#options.mountRoot, jobId);
-      const config = await readFile(join(jobDir, "config.json"), "utf8").then(
-        (data) => JSON.parse(data) as JobConfig,
+      const identity = await readIdentity(this.#options.stateRoot, agentId);
+      const agentDir = mountedAgentDir(this.#options.mountRoot, agentId);
+      const config = await readFile(join(agentDir, "config.json"), "utf8").then(
+        (data) => JSON.parse(data) as AgentConfig,
         () => undefined,
       );
-      const stateFiles = new StateFiles(jobDir, identity, config);
+      const stateFiles = new StateFiles(agentDir, identity, config);
       await stateFiles.writeStatus("failed", message);
     } catch (statusError) {
-      process.stderr.write(`[bridge] ${jobId}: unable to write failure status: ${errorText(statusError)}\n`);
+      process.stderr.write(`[bridge] ${agentId}: unable to write failure status: ${errorText(statusError)}\n`);
     }
   }
 
@@ -210,8 +210,8 @@ export class Bridge {
   }
 }
 
-class JobWorker {
-  readonly #jobId: string;
+class AgentWorker {
+  readonly #agentId: string;
   readonly #process: ChildProcessWithoutNullStreams;
   readonly #ready: Promise<void>;
   #resolveReady!: () => void;
@@ -220,8 +220,8 @@ class JobWorker {
   #stopped = false;
   #exitHandlers: readonly (() => void)[] = [];
 
-  constructor(jobId: string, identity: JobIdentity, options: BridgeOptions, workerPath: string) {
-    this.#jobId = jobId;
+  constructor(agentId: string, identity: AgentIdentity, options: BridgeOptions, workerPath: string) {
+    this.#agentId = agentId;
     this.#ready = new Promise((resolve, reject) => {
       this.#resolveReady = resolve;
       this.#rejectReady = reject;
@@ -233,21 +233,21 @@ class JobWorker {
       options.stateRoot,
       "--mount-root",
       options.mountRoot,
-      "--job",
-      jobId,
+      "--agent",
+      agentId,
       "--uid",
       String(identity.uid),
       "--gid",
       String(identity.gid),
       "--creator-uid",
       String(identity.creatorUid),
-      ...(identity.creatorJob === undefined ? [] : ["--creator-job", identity.creatorJob]),
+      ...(identity.creatorAgent === undefined ? [] : ["--creator-agent", identity.creatorAgent]),
     ];
     const command = options.execPath;
     const child =
       command === undefined
         ? spawn(process.execPath, workerArgs, {
-            cwd: mountedJobDir(options.mountRoot, jobId),
+            cwd: mountedAgentDir(options.mountRoot, agentId),
             stdio: "pipe",
           })
         : spawn(
@@ -257,8 +257,8 @@ class JobWorker {
               options.stateRoot,
               "--mount-root",
               options.mountRoot,
-              "--job",
-              jobId,
+              "--agent",
+              agentId,
               "--node",
               options.workerNodePath ?? process.execPath,
               "--worker",
@@ -270,7 +270,7 @@ class JobWorker {
     child.stdin.on("error", () => {});
     createInterface({ input: child.stdout }).on("line", (line) => this.#message(line));
     createInterface({ input: child.stderr }).on("line", (line) => {
-      process.stderr.write(`[${jobId}] ${line}\n`);
+      process.stderr.write(`[${agentId}] ${line}\n`);
     });
     child.once("error", (error) => this.#rejectReady(error));
     child.once("exit", (code, signal) => {
@@ -278,7 +278,7 @@ class JobWorker {
         this.#rejectReady(new Error(`worker exited before ready (${code ?? signal ?? "unknown"})`));
       }
       if (!this.#stopped && code !== 0) {
-        process.stderr.write(`[bridge] worker ${jobId} exited (${code ?? signal ?? "unknown"})\n`);
+        process.stderr.write(`[bridge] worker ${agentId} exited (${code ?? signal ?? "unknown"})\n`);
       }
       for (const handler of this.#exitHandlers) handler();
     });
@@ -302,8 +302,8 @@ class JobWorker {
 
   async send(command: WorkerCommand): Promise<void> {
     await this.#ready;
-    if (!this.running) throw new Error(`worker ${this.#jobId} is not running`);
-    if (!this.#process.stdin.writable) throw new Error(`worker ${this.#jobId} stdin is closed`);
+    if (!this.running) throw new Error(`worker ${this.#agentId} is not running`);
+    if (!this.#process.stdin.writable) throw new Error(`worker ${this.#agentId} stdin is closed`);
     this.#process.stdin.write(`${JSON.stringify(command)}\n`);
   }
 
@@ -334,7 +334,7 @@ class JobWorker {
     try {
       message = JSON.parse(line) as WorkerMessage;
     } catch {
-      process.stderr.write(`[${this.#jobId}] ${line}\n`);
+      process.stderr.write(`[${this.#agentId}] ${line}\n`);
       return;
     }
     if (message.type === "ready") {
@@ -344,24 +344,24 @@ class JobWorker {
     }
     if (message.type === "log") {
       const write = message.level === "error" ? process.stderr : process.stdout;
-      write.write(`[${this.#jobId}] ${message.message}\n`);
+      write.write(`[${this.#agentId}] ${message.message}\n`);
       return;
     }
     if (message.type === "settled") {
-      process.stdout.write(`[${this.#jobId}] ${message.eventId}: ${message.status}\n`);
+      process.stdout.write(`[${this.#agentId}] ${message.eventId}: ${message.status}\n`);
     }
   }
 }
 
 async function prepareSession(
   stateRoot: string,
-  jobId: string,
-  identity: JobIdentity,
+  agentId: string,
+  identity: AgentIdentity,
   privileged: boolean,
 ): Promise<void> {
   const root = join(stateRoot, ".reactivefuse", "sessions");
   const controlRoot = join(stateRoot, ".reactivefuse");
-  const directory = sessionDir(stateRoot, jobId);
+  const directory = sessionDir(stateRoot, agentId);
   await mkdir(controlRoot, { recursive: true, mode: 0o711 });
   await mkdir(root, { recursive: true, mode: 0o711 });
   await mkdir(directory, { recursive: true, mode: 0o700 });

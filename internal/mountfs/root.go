@@ -1,4 +1,4 @@
-// Root exposes the canonical jobs tree and the read-only status view.
+// Root exposes the canonical agents tree and the read-only status view.
 package mountfs
 
 import (
@@ -7,172 +7,172 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/chativy/raf/internal/job"
+	"github.com/chativy/raf/internal/agent"
 	"github.com/hanwen/go-fuse/v3/fs"
 )
 
 type rootNode struct {
 	fs.Inode
-	jobsOps  fs.InodeEmbedder
-	jobsRoot *fs.Inode
-	control  *controller
+	agentsOps  fs.InodeEmbedder
+	agentsRoot *fs.Inode
+	control    *controller
 }
 
 func (n *rootNode) OnAdd(ctx context.Context) {
-	jobsInode := n.NewPersistentInode(ctx, n.jobsOps, fs.StableAttr{Mode: syscall.S_IFDIR})
-	n.jobsRoot = jobsInode
-	n.AddChild("jobs", jobsInode, true)
+	agentsInode := n.NewPersistentInode(ctx, n.agentsOps, fs.StableAttr{Mode: syscall.S_IFDIR})
+	n.agentsRoot = agentsInode
+	n.AddChild("agents", agentsInode, true)
 
 	statusNode := &statusViewNode{control: n.control}
 	statusInode := n.NewPersistentInode(ctx, statusNode, fs.StableAttr{Mode: syscall.S_IFDIR})
 	n.AddChild("by-status", statusInode, true)
 }
 
-func newRoot(stateRoot string, jobs fs.InodeEmbedder, control *controller) *rootNode {
+func newRoot(stateRoot string, agents fs.InodeEmbedder, control *controller) *rootNode {
 	root := &rootNode{
 		control: control,
 	}
-	jobsNode := &jobsRootNode{
-		LoopbackNode: jobs.(*fs.LoopbackNode),
+	agentsNode := &agentsRootNode{
+		LoopbackNode: agents.(*fs.LoopbackNode),
 		control:      control,
 	}
-	root.jobsOps = jobsNode
-	loopback := jobsNode.RootData
+	root.agentsOps = agentsNode
+	loopback := agentsNode.RootData
 	loopback.NewNode = func(rootData *fs.LoopbackRoot, parent *fs.Inode, name string, stat *syscall.Stat_t) fs.InodeEmbedder {
 		relative := ""
-		if parent != nil && root.jobsRoot != nil {
-			relative = parent.Path(root.jobsRoot)
+		if parent != nil && root.agentsRoot != nil {
+			relative = parent.Path(root.agentsRoot)
 		}
 		path := name
 		if relative != "" {
 			path = filepath.Join(relative, name)
 		}
-		jobPath, isJob := jobPathForStoragePath(path)
-		if isJob && stat.Mode&syscall.S_IFMT == syscall.S_IFDIR {
-			return &jobNode{
+		agentPath, isAgent := agentPathForStoragePath(path)
+		if isAgent && stat.Mode&syscall.S_IFMT == syscall.S_IFDIR {
+			return &agentNode{
 				LoopbackNode: &fs.LoopbackNode{RootData: rootData},
-				jobPath:      jobPath,
-				jobDir:       job.StoragePath(filepath.Join(stateRoot, "jobs"), jobPath),
+				agentPath:    agentPath,
+				agentDir:     agent.StoragePath(filepath.Join(stateRoot, "agents"), agentPath),
 				control:      control,
 			}
 		}
-		if childJobPath, name, ok := directJobChild(path); ok {
-			jobDir := job.StoragePath(filepath.Join(stateRoot, "jobs"), childJobPath)
+		if childAgentPath, name, ok := directAgentChild(path); ok {
+			agentDir := agent.StoragePath(filepath.Join(stateRoot, "agents"), childAgentPath)
 			switch name {
-			case job.SteerFileName:
-				return &steerNode{jobPath: childJobPath, control: control}
-			case job.PromptFileName:
+			case agent.SteerFileName:
+				return &steerNode{agentPath: childAgentPath, control: control}
+			case agent.PromptFileName:
 				return &promptNode{
-					jobPath: childJobPath,
-					jobDir:  jobDir,
-					path:    promptPath(jobDir),
-					control: control,
+					agentPath: childAgentPath,
+					agentDir:  agentDir,
+					path:      promptPath(agentDir),
+					control:   control,
 				}
-			case job.SubjobsDirName:
-				return &subjobsNode{
+			case agent.SubagentsDirName:
+				return &subagentsNode{
 					LoopbackNode: &fs.LoopbackNode{RootData: rootData},
-					parentPath:   childJobPath,
+					parentPath:   childAgentPath,
 					control:      control,
 				}
-			case job.InquiryFileName:
+			case agent.InquiryFileName:
 				return &inquiryNode{
 					securedNode: &securedNode{
 						LoopbackNode: &fs.LoopbackNode{RootData: rootData},
-						jobPath:      childJobPath,
+						agentPath:    childAgentPath,
 						control:      control,
 					},
-					jobDir: jobDir,
+					agentDir: agentDir,
 				}
-			case job.TemplateFileName:
+			case agent.TemplateFileName:
 				return &templateNode{
-					jobPath: childJobPath,
-					jobDir:  jobDir,
-					path:    filepath.Join(jobDir, job.TemplateFileName),
-					control: control,
+					agentPath: childAgentPath,
+					agentDir:  agentDir,
+					path:      filepath.Join(agentDir, agent.TemplateFileName),
+					control:   control,
 				}
-			case job.ConfigFileName, job.StatusFileName, job.DoneFileName,
-				job.ResponseFileName, job.FinalResponseFileName:
+			case agent.ConfigFileName, agent.StatusFileName, agent.DoneFileName,
+				agent.ResponseFileName, agent.FinalResponseFileName:
 				return &securedNode{
 					LoopbackNode: &fs.LoopbackNode{RootData: rootData},
-					jobPath:      childJobPath,
+					agentPath:    childAgentPath,
 					control:      control,
 				}
-			case job.EmptyLowerDirName, job.WorkDirName, job.UpperDirName, job.InquiriesDirName, job.AnswersDirName:
+			case agent.EmptyLowerDirName, agent.WorkDirName, agent.UpperDirName, agent.InquiriesDirName, agent.AnswersDirName:
 				return &securedNode{
 					LoopbackNode: &fs.LoopbackNode{RootData: rootData},
-					jobPath:      jobPathForRelative(path),
+					agentPath:    agentPathForRelative(path),
 					control:      control,
 				}
 			default:
 				if isControlTemporaryName(name) {
 					return &securedNode{
 						LoopbackNode: &fs.LoopbackNode{RootData: rootData},
-						jobPath:      childJobPath,
+						agentPath:    childAgentPath,
 						control:      control,
 					}
 				}
 				return &overlayNode{
 					relative:    name,
 					overlayRoot: parent,
-					jobDir:      jobDir,
-					jobPath:     childJobPath,
+					agentDir:    agentDir,
+					agentPath:   childAgentPath,
 					control:     control,
 				}
 			}
 		}
 		return &securedNode{
 			LoopbackNode: &fs.LoopbackNode{RootData: rootData},
-			jobPath:      jobPathForRelative(path),
+			agentPath:    agentPathForRelative(path),
 			control:      control,
 		}
 	}
 	return root
 }
 
-func directJobChild(path string) (string, string, bool) {
+func directAgentChild(path string) (string, string, bool) {
 	parts := strings.Split(path, string(filepath.Separator))
 	if len(parts) < 2 {
 		return "", "", false
 	}
 	name := parts[len(parts)-1]
 	parent := strings.Join(parts[:len(parts)-1], string(filepath.Separator))
-	jobPath, isJob := jobPathForStoragePath(parent)
-	return jobPath, name, isJob
+	agentPath, isAgent := agentPathForStoragePath(parent)
+	return agentPath, name, isAgent
 }
 
-func jobPathForStoragePath(path string) (string, bool) {
+func agentPathForStoragePath(path string) (string, bool) {
 	parts := strings.Split(path, string(filepath.Separator))
 	if len(parts) == 0 || len(parts)%2 == 0 {
 		return "", false
 	}
-	jobParts := make([]string, 0, (len(parts)+1)/2)
+	agentParts := make([]string, 0, (len(parts)+1)/2)
 	for index, part := range parts {
 		if index%2 == 1 {
-			if part != job.SubjobsDirName {
+			if part != agent.SubagentsDirName {
 				return "", false
 			}
 			continue
 		}
-		if job.ValidateID(part) != nil {
+		if agent.ValidateID(part) != nil {
 			return "", false
 		}
-		jobParts = append(jobParts, part)
+		agentParts = append(agentParts, part)
 	}
-	return filepath.Join(jobParts...), true
+	return filepath.Join(agentParts...), true
 }
 
-func jobPathForRelative(path string) string {
+func agentPathForRelative(path string) string {
 	parts := strings.Split(path, string(filepath.Separator))
 	if len(parts) == 0 {
 		return ""
 	}
-	jobPath := parts[0]
+	agentPath := parts[0]
 	for index := 1; index+1 < len(parts); {
-		if parts[index] != job.SubjobsDirName {
+		if parts[index] != agent.SubagentsDirName {
 			break
 		}
-		jobPath = filepath.Join(jobPath, parts[index+1])
+		agentPath = filepath.Join(agentPath, parts[index+1])
 		index += 2
 	}
-	return jobPath
+	return agentPath
 }

@@ -1,4 +1,4 @@
-package job
+package agent
 
 import (
 	"crypto/sha256"

@@ -81,11 +81,12 @@ function emptyBatch(): JournalBatch {
 }
 
 function parseEvent(line: string): JournalEvent {
-  const value = JSON.parse(line) as Partial<JournalEvent>;
+  const value = JSON.parse(line) as Partial<JournalEvent> & { readonly jobId?: string };
+  const agentId = value.agentId ?? value.jobId;
   if (
     typeof value.id !== "string" ||
     (value.kind !== "prompt" && value.kind !== "steer" && value.kind !== "answer") ||
-    typeof value.jobId !== "string" ||
+    typeof agentId !== "string" ||
     typeof value.creatorUid !== "number" ||
     typeof value.principalUid !== "number" ||
     typeof value.principalGid !== "number" ||
@@ -93,7 +94,7 @@ function parseEvent(line: string): JournalEvent {
   ) {
     throw new Error("Invalid journal event");
   }
-  return value as JournalEvent;
+  return { ...value, agentId } as JournalEvent;
 }
 
 function isMissing(error: unknown): boolean {

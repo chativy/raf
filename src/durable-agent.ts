@@ -1,4 +1,4 @@
-// One DurableJob owns the Pi conversation and durable task scheduler for one filesystem job.
+// One DurableAgent owns the Pi conversation and durable task scheduler for one filesystem agent.
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -26,8 +26,8 @@ import { CodingTools } from "@earendil-works/pi-durable/tools";
 import { openNodeJsonlStorage } from "@earendil-works/pi-durable/storage/jsonl/node";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { obj, str, unknown } from "@earendil-works/pi-schema";
-import type { JobConfig, JobIdentity, JournalEvent } from "./protocol.ts";
-import { sessionDir, mountedJobDir } from "./paths.ts";
+import type { AgentConfig, AgentIdentity, JournalEvent } from "./protocol.ts";
+import { sessionDir, mountedAgentDir } from "./paths.ts";
 import { resolveModelConfig } from "./models.ts";
 import { discoverSkills, skillPrompt } from "./skills.ts";
 import { type InquiryValue, inquiryText, StateFiles } from "./state-files.ts";
@@ -40,12 +40,12 @@ const Answer = defineSignal({
   schema: unknown(),
 });
 
-type DurableJobOptions = {
+type DurableAgentOptions = {
   readonly stateRoot: string;
   readonly mountRoot: string;
-  readonly jobId: string;
-  readonly identity: JobIdentity;
-  readonly config: JobConfig;
+  readonly agentId: string;
+  readonly identity: AgentIdentity;
+  readonly config: AgentConfig;
   readonly models: Models;
   readonly answerPollMs?: number;
 };
@@ -66,8 +66,8 @@ type ToolCallState = {
   diagnostics: unknown;
 };
 
-export class DurableJob {
-  readonly #options: DurableJobOptions;
+export class DurableAgent {
+  readonly #options: DurableAgentOptions;
   readonly #stateFiles: StateFiles;
   readonly #harness: Harness;
   readonly #root: Awaited<ReturnType<Harness["root"]>>;
@@ -84,7 +84,7 @@ export class DurableJob {
   #closed = false;
 
   private constructor(
-    options: DurableJobOptions,
+    options: DurableAgentOptions,
     harness: Harness,
     root: Awaited<ReturnType<Harness["root"]>>,
     liveWatch: DocumentWatch<LiveState>,
@@ -104,13 +104,13 @@ export class DurableJob {
     this.#answerWatch.unref();
   }
 
-  static async open(options: DurableJobOptions): Promise<DurableJob> {
-    const workDir = mountedJobDir(options.mountRoot, options.jobId);
+  static async open(options: DurableAgentOptions): Promise<DurableAgent> {
+    const workDir = mountedAgentDir(options.mountRoot, options.agentId);
     const registry = createRegistry();
     const answer = Answer;
     const inquiryState: InquiryState = { pending: undefined };
     const stateFiles = new StateFiles(
-      mountedJobDir(options.mountRoot, options.jobId),
+      mountedAgentDir(options.mountRoot, options.agentId),
       options.identity,
       options.config,
     );
@@ -125,7 +125,7 @@ export class DurableJob {
     }
     const askUser = defineTool({
       name: "ask_user",
-      description: "Ask the user a blocking question through the job inquiries directory",
+      description: "Ask the user a blocking question through the agent inquiries directory",
       parameters: obj({ question: str() }),
       replay: "safe",
       async execute({ question }, api, ctx) {
@@ -166,7 +166,7 @@ export class DurableJob {
           section(
             "reactivefuse",
             () =>
-              `You are executing filesystem job ${options.jobId}. Work only inside the provided working directory. ` +
+              `You are executing filesystem agent ${options.agentId}. Work only inside the provided working directory. ` +
               "Reading advertised system skill files outside it is allowed. " +
               "Use ask_user when a human decision is required.",
             { tag: false },
@@ -178,7 +178,7 @@ export class DurableJob {
       }),
     );
 
-    const storage = await openNodeJsonlStorage(sessionDir(options.stateRoot, options.jobId), context);
+    const storage = await openNodeJsonlStorage(sessionDir(options.stateRoot, options.agentId), context);
     const harness = await Harness.open(
       storage,
       {
@@ -186,7 +186,7 @@ export class DurableJob {
         registry,
         env: () => new NodeExecutionEnv({ cwd: workDir }),
         onReport: (report) => {
-          process.stderr.write(`[${options.jobId}] durable report: ${report.kind}\n`);
+          process.stderr.write(`[${options.agentId}] durable report: ${report.kind}\n`);
         },
       },
       context,
@@ -202,7 +202,7 @@ export class DurableJob {
     harness.resume();
     const liveWatch = await harness.watchDoc(LiveDoc, root.id, context);
     if (liveWatch === undefined) throw new Error("Live document is unavailable");
-    return new DurableJob(options, harness, root, liveWatch, stateFiles, inquiryState);
+    return new DurableAgent(options, harness, root, liveWatch, stateFiles, inquiryState);
   }
 
   startLiveUpdates(): void {
@@ -447,7 +447,7 @@ export class DurableJob {
         } else {
           const usage = await this.#harness.usage(context);
           await this.#stateFiles.writeDone({
-            jobId: this.#options.jobId,
+            agentId: this.#options.agentId,
             finishedAt: new Date().toISOString(),
             usage,
           });
@@ -468,7 +468,7 @@ export class DurableJob {
   async #deliverAnswers(): Promise<void> {
     const pending = this.#inquiryState.pending;
     if (this.#closed || pending === undefined) return;
-    const path = join(mountedJobDir(this.#options.mountRoot, this.#options.jobId), "inquiry");
+    const path = join(mountedAgentDir(this.#options.mountRoot, this.#options.agentId), "inquiry");
     try {
       const raw = (await readFile(path, "utf8")).trim();
       if (raw === "" || raw === inquiryText(pending).trim()) {
@@ -506,7 +506,7 @@ export class DurableJob {
         await this.#stateFiles.writeStatus("running", `answer ${pending.id}`);
       }
     } catch (error) {
-      process.stderr.write(`[${this.#options.jobId}] inquiry answer: ${errorText(error)}\n`);
+      process.stderr.write(`[${this.#options.agentId}] inquiry answer: ${errorText(error)}\n`);
     }
   }
 }
@@ -525,11 +525,11 @@ function answerText(value: unknown): string {
   return JSON.stringify(value) ?? String(value);
 }
 
-function modelRef(config: JobConfig): ModelRef {
+function modelRef(config: AgentConfig): ModelRef {
   return resolveModelConfig(config);
 }
 
-function thinkingLevel(config: JobConfig) {
+function thinkingLevel(config: AgentConfig) {
   const value = config.model?.thinkingLevel;
   if (value === undefined) return undefined;
   if (value === "off" || value === "minimal" || value === "low" || value === "medium" || value === "high" || value === "xhigh" || value === "max") {

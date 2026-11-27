@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { discoverSkills, skillPrompt } from "../src/skills.ts";
 
-test("job skills are discovered from SKILL.md frontmatter", async () => {
+test("agent skills are discovered from SKILL.md frontmatter", async () => {
   const root = await mkdtemp(join(tmpdir(), "reactivefuse-skills-"));
   const systemRoot = join(root, "system-skills");
   const skillDir = join(root, "skills", "summary");
@@ -26,13 +26,13 @@ test("job skills are discovered from SKILL.md frontmatter", async () => {
   const skills = await discoverSkills(root, "all", [systemRoot]);
   assert.deepEqual(skills, [
     {
-      source: "job",
+      source: "agent",
       name: "details",
       description: "Use exact paths.",
       path: "skills/summary/details/SKILL.md",
     },
     {
-      source: "job",
+      source: "agent",
       name: "source-summary",
       description: "Summarize source files.",
       path: "skills/summary/SKILL.md",
@@ -53,16 +53,16 @@ test("missing skills directory produces no prompt section", async () => {
   assert.deepEqual(await discoverSkills(root, "all", []), []);
 });
 
-test("skill modes can restrict system or job sources", async () => {
+test("skill modes can restrict system or agent sources", async () => {
   const root = await mkdtemp(join(tmpdir(), "reactivefuse-skills-mode-"));
   const systemRoot = join(root, "system");
-  await mkdir(join(root, "skills", "job"), { recursive: true });
+  await mkdir(join(root, "skills", "agent"), { recursive: true });
   await mkdir(join(systemRoot, "system"), { recursive: true });
-  await writeFile(join(root, "skills", "job", "SKILL.md"), "# Job\n\nJob-only skill.\n");
+  await writeFile(join(root, "skills", "agent", "SKILL.md"), "# Agent\n\nAgent-only skill.\n");
   await writeFile(join(systemRoot, "system", "SKILL.md"), "# System\n\nSystem-only skill.\n");
 
-  assert.deepEqual((await discoverSkills(root, "job-only", [systemRoot])).map((skill) => skill.source), [
-    "job",
+  assert.deepEqual((await discoverSkills(root, "agent-only", [systemRoot])).map((skill) => skill.source), [
+    "agent",
   ]);
   assert.deepEqual((await discoverSkills(root, "system-only", [systemRoot])).map((skill) => skill.source), [
     "system",

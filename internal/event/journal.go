@@ -23,7 +23,7 @@ const (
 type Event struct {
 	ID           string    `json:"id"`
 	Kind         Kind      `json:"kind"`
-	JobID        string    `json:"jobId"`
+	AgentID      string    `json:"agentId"`
 	CreatorUID   uint32    `json:"creatorUid"`
 	PrincipalUID uint32    `json:"principalUid"`
 	PrincipalGID uint32    `json:"principalGid"`
@@ -53,7 +53,7 @@ func OpenJournal(root string) (*Journal, error) {
 	return &Journal{file: file}, nil
 }
 
-func (j *Journal) Append(kind Kind, jobID, text string, creatorUID, principalUID, principalGID uint32) error {
+func (j *Journal) Append(kind Kind, agentID, text string, creatorUID, principalUID, principalGID uint32) error {
 	id, err := eventID()
 	if err != nil {
 		return err
@@ -61,7 +61,7 @@ func (j *Journal) Append(kind Kind, jobID, text string, creatorUID, principalUID
 	event := Event{
 		ID:           id,
 		Kind:         kind,
-		JobID:        jobID,
+		AgentID:      agentID,
 		CreatorUID:   creatorUID,
 		PrincipalUID: principalUID,
 		PrincipalGID: principalGID,

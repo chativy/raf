@@ -9,29 +9,29 @@ test("bridge routes a journal prompt to a Durable worker", { timeout: 15_000 }, 
   const root = await mkdtemp(join(tmpdir(), "reactivefuse-bridge-"));
   const stateRoot = join(root, "state");
   const mountRoot = join(root, "mount");
-  const jobId = "actual/child";
-  const mountedJob = join(mountRoot, "jobs", "actual", "jobs", "child");
-  await mkdir(join(mountedJob, "work"), { recursive: true });
+  const agentId = "actual/child";
+  const mountedAgent = join(mountRoot, "agents", "actual", "agents", "child");
+  await mkdir(join(mountedAgent, "work"), { recursive: true });
   await mkdir(join(stateRoot, ".reactivefuse"), { recursive: true });
   await writeFile(
-    join(mountedJob, "config.json"),
+    join(mountedAgent, "config.json"),
     JSON.stringify({
       version: 1,
       mode: "one-shot",
       model: { provider: "faux", modelId: "faux-1" },
-      skills: "job-only",
+      skills: "agent-only",
     }),
   );
   await writeFile(
     join(stateRoot, ".reactivefuse", "identities.json"),
     JSON.stringify({
-      records: [{ path: jobId, uid: 45001, gid: 45001, creatorUid: 501 }],
+      records: [{ path: agentId, uid: 45001, gid: 45001, creatorUid: 501 }],
     }),
   );
   const event = {
     id: "prompt-1",
     kind: "prompt",
-    jobId,
+    agentId,
     creatorUid: 501,
     principalUid: 45001,
     principalGid: 45001,
@@ -48,8 +48,8 @@ test("bridge routes a journal prompt to a Durable worker", { timeout: 15_000 }, 
   const bridge = new Bridge({ stateRoot, mountRoot, pollMs: 20, useInstalledHelper: false });
   const running = bridge.run();
   try {
-    await waitFor(join(mountedJob, "done"));
-    await waitForContent(join(mountedJob, "response.md"), "Bridge answer.");
+    await waitFor(join(mountedAgent, "done"));
+    await waitForContent(join(mountedAgent, "response.md"), "Bridge answer.");
   } finally {
     await bridge.stop();
     await running;
@@ -58,7 +58,7 @@ test("bridge routes a journal prompt to a Durable worker", { timeout: 15_000 }, 
   }
 });
 
-test("bridge waits when the state root has no jobs yet", async () => {
+test("bridge waits when the state root has no agents yet", async () => {
   const root = await mkdtemp(join(tmpdir(), "reactivefuse-empty-bridge-"));
   const stateRoot = join(root, "state");
   const mountRoot = join(root, "mount");
@@ -73,14 +73,14 @@ test("bridge keeps running when a worker cannot start", async () => {
   const root = await mkdtemp(join(tmpdir(), "reactivefuse-worker-failure-"));
   const stateRoot = join(root, "state");
   const mountRoot = join(root, "mount");
-  const jobId = "job-1";
-  const jobDir = join(mountRoot, "jobs", jobId);
-  await mkdir(join(jobDir, "work"), { recursive: true });
+  const agentId = "agent-1";
+  const agentDir = join(mountRoot, "agents", agentId);
+  await mkdir(join(agentDir, "work"), { recursive: true });
   await mkdir(join(stateRoot, ".reactivefuse"), { recursive: true });
   await writeFile(
     join(stateRoot, ".reactivefuse", "identities.json"),
     JSON.stringify({
-      records: [{ path: jobId, uid: 45000, gid: 45000, creatorUid: 501 }],
+      records: [{ path: agentId, uid: 45000, gid: 45000, creatorUid: 501 }],
     }),
   );
   await writeFile(
@@ -88,7 +88,7 @@ test("bridge keeps running when a worker cannot start", async () => {
     `${JSON.stringify({
       id: "prompt-1",
       kind: "prompt",
-      jobId,
+      agentId,
       creatorUid: 501,
       principalUid: 45000,
       principalGid: 45000,
@@ -105,7 +105,7 @@ test("bridge keeps running when a worker cannot start", async () => {
   });
   const running = bridge.run();
   try {
-    await waitForContent(join(jobDir, "status.json"), '"status": "failed"');
+    await waitForContent(join(agentDir, "status.json"), '"status": "failed"');
   } finally {
     await bridge.stop();
     await running;
@@ -116,35 +116,35 @@ test("bridge recovers a queued prompt that was already committed", { timeout: 15
   const root = await mkdtemp(join(tmpdir(), "reactivefuse-queued-"));
   const stateRoot = join(root, "state");
   const mountRoot = join(root, "mount");
-  const jobId = "job-1";
-  const jobDir = join(mountRoot, "jobs", jobId);
-  const backingJob = join(stateRoot, "jobs", jobId);
-  await mkdir(join(jobDir, "work"), { recursive: true });
-  await mkdir(backingJob, { recursive: true });
+  const agentId = "agent-1";
+  const agentDir = join(mountRoot, "agents", agentId);
+  const backingAgent = join(stateRoot, "agents", agentId);
+  await mkdir(join(agentDir, "work"), { recursive: true });
+  await mkdir(backingAgent, { recursive: true });
   await mkdir(join(stateRoot, ".reactivefuse"), { recursive: true });
   await writeFile(
-    join(jobDir, "config.json"),
+    join(agentDir, "config.json"),
     JSON.stringify({
       version: 1,
       mode: "one-shot",
       model: { provider: "faux", modelId: "faux-1" },
-      skills: "job-only",
+      skills: "agent-only",
     }),
   );
   await writeFile(
-    join(backingJob, "status.json"),
+    join(backingAgent, "status.json"),
     JSON.stringify({ status: "queued", reason: "prompt committed" }),
   );
   await writeFile(
     join(stateRoot, ".reactivefuse", "identities.json"),
     JSON.stringify({
-      records: [{ path: jobId, uid: 45000, gid: 45000, creatorUid: 501 }],
+      records: [{ path: agentId, uid: 45000, gid: 45000, creatorUid: 501 }],
     }),
   );
   const event = {
     id: "prompt-1",
     kind: "prompt",
-    jobId,
+    agentId,
     creatorUid: 501,
     principalUid: 45000,
     principalGid: 45000,
@@ -163,7 +163,7 @@ test("bridge recovers a queued prompt that was already committed", { timeout: 15
   const bridge = new Bridge({ stateRoot, mountRoot, pollMs: 10, useInstalledHelper: false });
   const running = bridge.run();
   try {
-    await waitForContent(join(jobDir, "response.md"), "Recovered answer.");
+    await waitForContent(join(agentDir, "response.md"), "Recovered answer.");
   } finally {
     await bridge.stop();
     await running;
@@ -172,27 +172,27 @@ test("bridge recovers a queued prompt that was already committed", { timeout: 15
   }
 });
 
-test("a steer event reactivates a done job", { timeout: 15_000 }, async () => {
+test("a steer event reactivates a done agent", { timeout: 15_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), "reactivefuse-steer-"));
   const stateRoot = join(root, "state");
   const mountRoot = join(root, "mount");
-  const jobId = "job-1";
-  const jobDir = join(mountRoot, "jobs", jobId);
-  await mkdir(join(jobDir, "work"), { recursive: true });
+  const agentId = "agent-1";
+  const agentDir = join(mountRoot, "agents", agentId);
+  await mkdir(join(agentDir, "work"), { recursive: true });
   await mkdir(join(stateRoot, ".reactivefuse"), { recursive: true });
   await writeFile(
-    join(jobDir, "config.json"),
+    join(agentDir, "config.json"),
     JSON.stringify({
       version: 1,
       mode: "one-shot",
       model: { provider: "faux", modelId: "faux-1" },
-      skills: "job-only",
+      skills: "agent-only",
     }),
   );
   await writeFile(
     join(stateRoot, ".reactivefuse", "identities.json"),
     JSON.stringify({
-      records: [{ path: jobId, uid: 45000, gid: 45000, creatorUid: 501 }],
+      records: [{ path: agentId, uid: 45000, gid: 45000, creatorUid: 501 }],
     }),
   );
   const journal = join(stateRoot, ".reactivefuse", "events.jsonl");
@@ -201,7 +201,7 @@ test("a steer event reactivates a done job", { timeout: 15_000 }, async () => {
     `${JSON.stringify({
       id: "prompt-1",
       kind: "prompt",
-      jobId,
+      agentId,
       creatorUid: 501,
       principalUid: 45000,
       principalGid: 45000,
@@ -215,13 +215,13 @@ test("a steer event reactivates a done job", { timeout: 15_000 }, async () => {
   const bridge = new Bridge({ stateRoot, mountRoot, pollMs: 20, useInstalledHelper: false });
   const running = bridge.run();
   try {
-    await waitFor(join(jobDir, "done"));
+    await waitFor(join(agentDir, "done"));
     await writeFile(
       journal,
       `${JSON.stringify({
         id: "steer-1",
         kind: "steer",
-        jobId,
+        agentId,
         creatorUid: 501,
         principalUid: 45000,
         principalGid: 45000,
@@ -230,7 +230,7 @@ test("a steer event reactivates a done job", { timeout: 15_000 }, async () => {
       })}\n`,
       { flag: "a" },
     );
-    await waitForContent(join(jobDir, "response.md"), "Steered answer.");
+    await waitForContent(join(agentDir, "response.md"), "Steered answer.");
   } finally {
     await bridge.stop();
     await running;

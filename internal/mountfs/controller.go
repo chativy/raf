@@ -10,9 +10,9 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/chativy/raf/internal/agent"
 	"github.com/chativy/raf/internal/event"
 	"github.com/chativy/raf/internal/identity"
-	"github.com/chativy/raf/internal/job"
 	"github.com/chativy/raf/internal/overlay"
 	"github.com/chativy/raf/internal/status"
 	"github.com/chativy/raf/internal/workspace"
@@ -24,7 +24,7 @@ type controller struct {
 	journal    *event.Journal
 	identities *identity.Store
 	adminUID   uint32
-	jobsRoot   string
+	agentsRoot string
 	mountRoot  string
 	configMu   sync.RWMutex
 	overlays   map[string]cachedOverlay
@@ -44,75 +44,75 @@ type workspaceSource struct {
 	configModTime   int64
 }
 
-func (c *controller) commitPrompt(jobPath, jobDir, text string, callerUID uint32) error {
+func (c *controller) commitPrompt(agentPath, agentDir, text string, callerUID uint32) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	if !c.identities.CanAccess(jobPath, callerUID, true) {
-		return fmt.Errorf("identity %d cannot write job %q", callerUID, jobPath)
+	if !c.identities.CanAccess(agentPath, callerUID, true) {
+		return fmt.Errorf("identity %d cannot write agent %q", callerUID, agentPath)
 	}
 	if strings.TrimSpace(text) == "" {
-		return c.writeStatus(jobPath, jobDir, status.Setup, "prompt is empty")
+		return c.writeStatus(agentPath, agentDir, status.Setup, "prompt is empty")
 	}
-	_, prepared, err := c.loadWorkspace(jobDir)
+	_, prepared, err := c.loadWorkspace(agentDir)
 	if err != nil {
-		return c.failPrompt(jobPath, jobDir, err)
+		return c.failPrompt(agentPath, agentDir, err)
 	}
-	references, err := job.ParseReferences(text)
+	references, err := agent.ParseReferences(text)
 	if err != nil {
-		return c.failPrompt(jobPath, jobDir, err)
+		return c.failPrompt(agentPath, agentDir, err)
 	}
 	for _, reference := range references {
 		info, err := prepared.Layers.Stat(reference.Path)
 		if err != nil {
-			return c.failPrompt(jobPath, jobDir, fmt.Errorf("attachment %q: %w", reference.Path, err))
+			return c.failPrompt(agentPath, agentDir, fmt.Errorf("attachment %q: %w", reference.Path, err))
 		}
 		if !info.Mode().IsRegular() {
-			return c.failPrompt(jobPath, jobDir, fmt.Errorf("attachment %q is not a regular file", reference.Path))
+			return c.failPrompt(agentPath, agentDir, fmt.Errorf("attachment %q is not a regular file", reference.Path))
 		}
 	}
-	if err := resetReservedFiles(jobDir); err != nil {
-		return c.failPrompt(jobPath, jobDir, err)
+	if err := resetReservedFiles(agentDir); err != nil {
+		return c.failPrompt(agentPath, agentDir, err)
 	}
-	if err := c.writeStatus(jobPath, jobDir, status.Queued, "prompt committed"); err != nil {
+	if err := c.writeStatus(agentPath, agentDir, status.Queued, "prompt committed"); err != nil {
 		return err
 	}
-	if err := c.identities.Activate(jobPath, callerUID); err != nil {
-		return c.failPrompt(jobPath, jobDir, err)
+	if err := c.identities.Activate(agentPath, callerUID); err != nil {
+		return c.failPrompt(agentPath, agentDir, err)
 	}
-	if err := c.identities.Adopt(jobPath, jobDir); err != nil {
-		return c.failPrompt(jobPath, jobDir, err)
+	if err := c.identities.Adopt(agentPath, agentDir); err != nil {
+		return c.failPrompt(agentPath, agentDir, err)
 	}
-	record, exists := c.identities.Record(jobPath)
+	record, exists := c.identities.Record(agentPath)
 	if !exists {
-		return c.failPrompt(jobPath, jobDir, fmt.Errorf("identity for job %q is missing", jobPath))
+		return c.failPrompt(agentPath, agentDir, fmt.Errorf("identity for agent %q is missing", agentPath))
 	}
-	if err := c.journal.Append(event.Prompt, jobPath, text, record.CreatorUID, record.UID, record.GID); err != nil {
-		return c.failPrompt(jobPath, jobDir, err)
+	if err := c.journal.Append(event.Prompt, agentPath, text, record.CreatorUID, record.UID, record.GID); err != nil {
+		return c.failPrompt(agentPath, agentDir, err)
 	}
 	return nil
 }
 
-func (c *controller) commitTemplate(jobPath, jobDir, text string, callerUID uint32) error {
-	if !c.identities.CanAccess(jobPath, callerUID, true) {
-		return fmt.Errorf("identity %d cannot write job %q", callerUID, jobPath)
+func (c *controller) commitTemplate(agentPath, agentDir, text string, callerUID uint32) error {
+	if !c.identities.CanAccess(agentPath, callerUID, true) {
+		return fmt.Errorf("identity %d cannot write agent %q", callerUID, agentPath)
 	}
-	record, err := status.Read(jobDir)
+	record, err := status.Read(agentDir)
 	if err != nil {
 		return err
 	}
 	if record.Status != status.Setup {
-		return fmt.Errorf("template cannot change after job %q starts", jobPath)
+		return fmt.Errorf("template cannot change after agent %q starts", agentPath)
 	}
 	templateValue := strings.TrimSpace(text)
 	if templateValue == "" {
 		return nil
 	}
-	templateDirectory, err := workspace.ResolveDirectory(jobDir, templateValue)
+	templateDirectory, err := workspace.ResolveDirectory(agentDir, templateValue)
 	if err != nil {
-		return fmt.Errorf("resolve %s: %w", job.TemplateFileName, err)
+		return fmt.Errorf("resolve %s: %w", agent.TemplateFileName, err)
 	}
-	promptPath := filepath.Join(templateDirectory, job.PromptFileName)
+	promptPath := filepath.Join(templateDirectory, agent.PromptFileName)
 	data, err := os.ReadFile(promptPath)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -123,43 +123,43 @@ func (c *controller) commitTemplate(jobPath, jobDir, text string, callerUID uint
 	if strings.TrimSpace(string(data)) == "" {
 		return nil
 	}
-	path := filepath.Join(jobDir, job.PromptFileName)
+	path := filepath.Join(agentDir, agent.PromptFileName)
 	if err := os.WriteFile(path, data, 0o600); err != nil {
-		return fmt.Errorf("write job prompt: %w", err)
+		return fmt.Errorf("write agent prompt: %w", err)
 	}
-	return c.commitPrompt(jobPath, jobDir, string(data), callerUID)
+	return c.commitPrompt(agentPath, agentDir, string(data), callerUID)
 }
 
-func resetReservedFiles(jobDir string) error {
-	if err := os.Remove(filepath.Join(jobDir, job.DoneFileName)); err != nil && !errors.Is(err, os.ErrNotExist) {
+func resetReservedFiles(agentDir string) error {
+	if err := os.Remove(filepath.Join(agentDir, agent.DoneFileName)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("reset done file: %w", err)
 	}
-	for _, name := range []string{job.SteerFileName} {
-		if err := os.Truncate(filepath.Join(jobDir, name), 0); err != nil && !errors.Is(err, os.ErrNotExist) {
+	for _, name := range []string{agent.SteerFileName} {
+		if err := os.Truncate(filepath.Join(agentDir, name), 0); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("reset %s file: %w", name, err)
 		}
 	}
 	return nil
 }
 
-func (c *controller) commitSteer(jobPath, text string) error {
+func (c *controller) commitSteer(agentPath, text string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if strings.TrimSpace(text) == "" {
 		return nil
 	}
-	jobStatus, err := status.Read(job.StoragePath(c.jobsRoot, jobPath))
+	agentStatus, err := status.Read(agent.StoragePath(c.agentsRoot, agentPath))
 	if err != nil {
 		return err
 	}
-	if jobStatus.Status == status.Setup {
-		return fmt.Errorf("job %q is not active", jobPath)
+	if agentStatus.Status == status.Setup {
+		return fmt.Errorf("agent %q is not active", agentPath)
 	}
-	record, exists := c.identities.Record(jobPath)
+	record, exists := c.identities.Record(agentPath)
 	if !exists {
-		return fmt.Errorf("identity for job %q is missing", jobPath)
+		return fmt.Errorf("identity for agent %q is missing", agentPath)
 	}
-	return c.journal.Append(event.Steer, jobPath, text, record.CreatorUID, record.UID, record.GID)
+	return c.journal.Append(event.Steer, agentPath, text, record.CreatorUID, record.UID, record.GID)
 }
 
 func (c *controller) callerUID(ctx context.Context) uint32 {
@@ -170,10 +170,10 @@ func (c *controller) callerUID(ctx context.Context) uint32 {
 	return caller.Uid
 }
 
-func (c *controller) authorize(ctx context.Context, jobPath string, write bool) error {
+func (c *controller) authorize(ctx context.Context, agentPath string, write bool) error {
 	callerUID := c.callerUID(ctx)
-	if !c.identities.CanAccess(jobPath, callerUID, write) {
-		return fmt.Errorf("identity %d cannot %s job %q", callerUID, accessVerb(write), jobPath)
+	if !c.identities.CanAccess(agentPath, callerUID, write) {
+		return fmt.Errorf("identity %d cannot %s agent %q", callerUID, accessVerb(write), agentPath)
 	}
 	return nil
 }
@@ -185,31 +185,31 @@ func accessVerb(write bool) string {
 	return "read"
 }
 
-func (c *controller) ensureJobDirectory(jobPath string) error {
-	directory := c.jobDirectory(jobPath, job.SubjobsDirName)
+func (c *controller) ensureAgentDirectory(agentPath string) error {
+	directory := c.agentDirectory(agentPath, agent.SubagentsDirName)
 	if err := os.MkdirAll(directory, 0o700); err != nil {
-		return fmt.Errorf("create subjob directory: %w", err)
+		return fmt.Errorf("create subagent directory: %w", err)
 	}
 	return nil
 }
 
-func (c *controller) jobDirectory(jobPath, name string) string {
-	return filepath.Join(job.StoragePath(c.jobsRoot, jobPath), name)
+func (c *controller) agentDirectory(agentPath, name string) string {
+	return filepath.Join(agent.StoragePath(c.agentsRoot, agentPath), name)
 }
 
-func (c *controller) layersFor(jobPath, jobDir string) (overlay.Layers, error) {
+func (c *controller) layersFor(agentPath, agentDir string) (overlay.Layers, error) {
 	for {
-		source, err := c.workspaceSourceFor(jobDir)
+		source, err := c.workspaceSourceFor(agentDir)
 		if err != nil {
 			return overlay.Layers{}, err
 		}
 		c.configMu.RLock()
-		cached, exists := c.overlays[jobPath]
+		cached, exists := c.overlays[agentPath]
 		c.configMu.RUnlock()
 		if exists && cached.source == source {
 			return cached.layers, nil
 		}
-		prepared, err := c.prepareLayers(jobDir, source)
+		prepared, err := c.prepareLayers(agentDir, source)
 		if err != nil {
 			return overlay.Layers{}, err
 		}
@@ -224,12 +224,12 @@ func (c *controller) layersFor(jobPath, jobDir string) (overlay.Layers, error) {
 		if c.overlays == nil {
 			c.overlays = make(map[string]cachedOverlay)
 		}
-		after, err := c.workspaceSourceFor(jobDir)
+		after, err := c.workspaceSourceFor(agentDir)
 		if err != nil || after != source {
 			c.configMu.Unlock()
 			continue
 		}
-		c.overlays[jobPath] = cachedOverlay{
+		c.overlays[agentPath] = cachedOverlay{
 			source: source,
 			layers: prepared.Layers,
 		}
@@ -238,60 +238,60 @@ func (c *controller) layersFor(jobPath, jobDir string) (overlay.Layers, error) {
 	}
 }
 
-func (c *controller) prepareLayers(jobDir string, source workspaceSource) (workspace.Result, error) {
+func (c *controller) prepareLayers(agentDir string, source workspaceSource) (workspace.Result, error) {
 	if source.templateValue == "" {
-		return workspace.PrepareEmpty(jobDir)
+		return workspace.PrepareEmpty(agentDir)
 	}
-	return workspace.Prepare(jobDir, source.templateValue)
+	return workspace.Prepare(agentDir, source.templateValue)
 }
 
-func (c *controller) loadWorkspace(jobDir string) (job.Config, workspace.Result, error) {
-	source, err := c.workspaceSourceFor(jobDir)
+func (c *controller) loadWorkspace(agentDir string) (agent.Config, workspace.Result, error) {
+	source, err := c.workspaceSourceFor(agentDir)
 	if err != nil {
-		return job.Config{}, workspace.Result{}, err
+		return agent.Config{}, workspace.Result{}, err
 	}
-	return c.loadWorkspaceSource(jobDir, source)
+	return c.loadWorkspaceSource(agentDir, source)
 }
 
 func (c *controller) loadWorkspaceSource(
-	jobDir string,
+	agentDir string,
 	source workspaceSource,
-) (job.Config, workspace.Result, error) {
-	var config job.Config
+) (agent.Config, workspace.Result, error) {
+	var config agent.Config
 	var err error
 	if source.configPath == "" {
-		config, err = job.ParseConfig([]byte(`{}`))
+		config, err = agent.ParseConfig([]byte(`{}`))
 	} else {
-		config, err = job.LoadConfig(source.configPath)
+		config, err = agent.LoadConfig(source.configPath)
 	}
 	if err != nil {
-		return job.Config{}, workspace.Result{}, err
+		return agent.Config{}, workspace.Result{}, err
 	}
 	var prepared workspace.Result
 	if source.templateValue == "" {
-		prepared, err = workspace.PrepareEmpty(jobDir)
+		prepared, err = workspace.PrepareEmpty(agentDir)
 	} else {
-		prepared, err = workspace.Prepare(jobDir, source.templateValue)
+		prepared, err = workspace.Prepare(agentDir, source.templateValue)
 	}
 	return config, prepared, err
 }
 
-func (c *controller) workspaceSourceFor(jobDir string) (workspaceSource, error) {
-	templateValue, templateSize, templateModTime, err := readTemplateBootstrap(jobDir)
+func (c *controller) workspaceSourceFor(agentDir string) (workspaceSource, error) {
+	templateValue, templateSize, templateModTime, err := readTemplateBootstrap(agentDir)
 	if err != nil {
 		return workspaceSource{}, err
 	}
-	upperConfig := filepath.Join(jobDir, job.UpperDirName, job.ConfigFileName)
+	upperConfig := filepath.Join(agentDir, agent.UpperDirName, agent.ConfigFileName)
 	configPath, configSize, configModTime, err := optionalFile(upperConfig)
 	if err != nil {
 		return workspaceSource{}, fmt.Errorf("stat config: %w", err)
 	}
 	if templateValue != "" && configPath == "" {
-		templateDirectory, err := workspace.ResolveDirectory(jobDir, templateValue)
+		templateDirectory, err := workspace.ResolveDirectory(agentDir, templateValue)
 		if err != nil {
-			return workspaceSource{}, fmt.Errorf("resolve %s: %w", job.TemplateFileName, err)
+			return workspaceSource{}, fmt.Errorf("resolve %s: %w", agent.TemplateFileName, err)
 		}
-		configPath, configSize, configModTime, err = optionalFile(filepath.Join(templateDirectory, job.ConfigFileName))
+		configPath, configSize, configModTime, err = optionalFile(filepath.Join(templateDirectory, agent.ConfigFileName))
 		if err != nil {
 			return workspaceSource{}, fmt.Errorf("stat config: %w", err)
 		}
@@ -317,22 +317,22 @@ func optionalFile(path string) (string, int64, int64, error) {
 	return path, info.Size(), info.ModTime().UnixNano(), nil
 }
 
-func readTemplateBootstrap(jobDir string) (string, int64, int64, error) {
-	path := filepath.Join(jobDir, job.TemplateFileName)
+func readTemplateBootstrap(agentDir string) (string, int64, int64, error) {
+	path := filepath.Join(agentDir, agent.TemplateFileName)
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return "", 0, 0, nil
 	}
 	if err != nil {
-		return "", 0, 0, fmt.Errorf("read %s: %w", job.TemplateFileName, err)
+		return "", 0, 0, fmt.Errorf("read %s: %w", agent.TemplateFileName, err)
 	}
 	info, err := os.Stat(path)
 	if err != nil {
-		return "", 0, 0, fmt.Errorf("stat %s: %w", job.TemplateFileName, err)
+		return "", 0, 0, fmt.Errorf("stat %s: %w", agent.TemplateFileName, err)
 	}
 	value := strings.TrimSpace(string(data))
 	if strings.IndexByte(value, 0) >= 0 {
-		return "", 0, 0, fmt.Errorf("%s contains a NUL byte", job.TemplateFileName)
+		return "", 0, 0, fmt.Errorf("%s contains a NUL byte", agent.TemplateFileName)
 	}
 	if value == "" {
 		return "", info.Size(), info.ModTime().UnixNano(), nil
@@ -346,7 +346,7 @@ func pathContains(parent, child string) bool {
 }
 
 func (c *controller) runtimeExclusions(lower string) ([]string, error) {
-	stateRoot, err := filepath.Abs(filepath.Dir(c.jobsRoot))
+	stateRoot, err := filepath.Abs(filepath.Dir(c.agentsRoot))
 	if err != nil {
 		return nil, err
 	}
@@ -384,16 +384,16 @@ func (c *controller) runtimeExclusions(lower string) ([]string, error) {
 	return excluded, nil
 }
 
-func (c *controller) ensurePhysicalControls(jobPath string) error {
-	jobDir := job.StoragePath(c.jobsRoot, jobPath)
+func (c *controller) ensurePhysicalControls(agentPath string) error {
+	agentDir := agent.StoragePath(c.agentsRoot, agentPath)
 	for _, file := range []struct {
 		name string
 		mode os.FileMode
 	}{
-		{job.TemplateFileName, 0o600},
-		{job.SteerFileName, 0o600},
+		{agent.TemplateFileName, 0o600},
+		{agent.SteerFileName, 0o600},
 	} {
-		if err := ensureEmptyFile(filepath.Join(jobDir, file.name), file.mode); err != nil {
+		if err := ensureEmptyFile(filepath.Join(agentDir, file.name), file.mode); err != nil {
 			return fmt.Errorf("create %s file: %w", file.name, err)
 		}
 	}
@@ -420,84 +420,84 @@ func ensureEmptyFile(path string, mode os.FileMode) error {
 	return file.Close()
 }
 
-func (c *controller) populateNewJob(directory, jobPath string) error {
-	for _, name := range []string{job.TemplateFileName, job.SteerFileName} {
+func (c *controller) populateNewAgent(directory, agentPath string) error {
+	for _, name := range []string{agent.TemplateFileName, agent.SteerFileName} {
 		if err := ensureEmptyFile(filepath.Join(directory, name), 0o600); err != nil {
 			return fmt.Errorf("create %s file: %w", name, err)
 		}
 	}
-	if err := os.Mkdir(filepath.Join(directory, job.SubjobsDirName), 0o700); err != nil {
-		return fmt.Errorf("create subjobs directory: %w", err)
+	if err := os.Mkdir(filepath.Join(directory, agent.SubagentsDirName), 0o700); err != nil {
+		return fmt.Errorf("create subagents directory: %w", err)
 	}
-	record, exists := c.identities.Record(jobPath)
+	record, exists := c.identities.Record(agentPath)
 	if !exists {
-		return fmt.Errorf("identity for job %q is missing", jobPath)
+		return fmt.Errorf("identity for agent %q is missing", agentPath)
 	}
-	return status.WriteWithIdentity(directory, status.Setup, "job created", record.UID, record.GID, record.CreatorUID)
+	return status.WriteWithIdentity(directory, status.Setup, "agent created", record.UID, record.GID, record.CreatorUID)
 }
 
-func (c *controller) discoverJobs(parentPath, directory string) error {
+func (c *controller) discoverAgents(parentPath, directory string) error {
 	entries, err := os.ReadDir(directory)
 	if err != nil {
-		return fmt.Errorf("scan jobs: %w", err)
+		return fmt.Errorf("scan agents: %w", err)
 	}
 	for _, entry := range entries {
-		if !entry.IsDir() || job.ValidateID(entry.Name()) != nil {
+		if !entry.IsDir() || agent.ValidateID(entry.Name()) != nil {
 			continue
 		}
-		jobPath := entry.Name()
+		agentPath := entry.Name()
 		if parentPath != "" {
-			jobPath = filepath.Join(parentPath, entry.Name())
+			agentPath = filepath.Join(parentPath, entry.Name())
 		}
-		if _, err := c.identities.Ensure(jobPath, c.adminUID); err != nil {
+		if _, err := c.identities.Ensure(agentPath, c.adminUID); err != nil {
 			return err
 		}
-		if err := c.ensureJobDirectory(jobPath); err != nil {
+		if err := c.ensureAgentDirectory(agentPath); err != nil {
 			return err
 		}
-		if err := c.ensurePhysicalControls(jobPath); err != nil {
+		if err := c.ensurePhysicalControls(agentPath); err != nil {
 			return err
 		}
-		jobDir := job.StoragePath(c.jobsRoot, jobPath)
-		if _, err := os.Stat(filepath.Join(jobDir, job.StatusFileName)); errors.Is(err, os.ErrNotExist) {
-			if err := c.writeStatus(jobPath, jobDir, status.Setup, "job discovered"); err != nil {
+		agentDir := agent.StoragePath(c.agentsRoot, agentPath)
+		if _, err := os.Stat(filepath.Join(agentDir, agent.StatusFileName)); errors.Is(err, os.ErrNotExist) {
+			if err := c.writeStatus(agentPath, agentDir, status.Setup, "agent discovered"); err != nil {
 				return err
 			}
 		}
-		if err := c.discoverJobs(jobPath, c.jobDirectory(jobPath, job.SubjobsDirName)); err != nil {
+		if err := c.discoverAgents(agentPath, c.agentDirectory(agentPath, agent.SubagentsDirName)); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (c *controller) failPrompt(jobPath, jobDir string, cause error) error {
+func (c *controller) failPrompt(agentPath, agentDir string, cause error) error {
 	reason := cause.Error()
-	if err := c.writeStatus(jobPath, jobDir, status.Failed, reason); err != nil {
+	if err := c.writeStatus(agentPath, agentDir, status.Failed, reason); err != nil {
 		return fmt.Errorf("%v; update status: %w", cause, err)
 	}
 	return cause
 }
 
-func (c *controller) writeStatus(jobPath, jobDir string, value status.Status, reason string) error {
+func (c *controller) writeStatus(agentPath, agentDir string, value status.Status, reason string) error {
 	previous := status.Status("")
-	if _, err := os.Stat(filepath.Join(jobDir, job.StatusFileName)); err == nil {
-		if record, readErr := status.Read(jobDir); readErr == nil {
+	if _, err := os.Stat(filepath.Join(agentDir, agent.StatusFileName)); err == nil {
+		if record, readErr := status.Read(agentDir); readErr == nil {
 			previous = record.Status
 		}
 	}
-	record, exists := c.identities.Record(jobPath)
+	record, exists := c.identities.Record(agentPath)
 	var err error
 	if !exists {
-		err = status.Write(jobDir, value, reason)
+		err = status.Write(agentDir, value, reason)
 	} else {
-		err = status.WriteWithIdentity(jobDir, value, reason, record.UID, record.GID, record.CreatorUID)
+		err = status.WriteWithIdentity(agentDir, value, reason, record.UID, record.GID, record.CreatorUID)
 	}
 	if err != nil {
 		return err
 	}
 	if previous != value {
-		c.runStateCommand(jobPath, jobDir, previous, value, reason)
+		c.runStateCommand(agentPath, agentDir, previous, value, reason)
 	}
 	return nil
 }
