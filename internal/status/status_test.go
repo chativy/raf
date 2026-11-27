@@ -6,33 +6,40 @@ import (
 	"testing"
 )
 
-func TestWriteAndReconcile(t *testing.T) {
+func TestEnsureJobsRootDoesNotCreateStatusPlaceholders(t *testing.T) {
 	root := t.TempDir()
-	jobDir := filepath.Join(root, "jobs", "job-1")
-	if err := os.MkdirAll(jobDir, 0o755); err != nil {
+	if err := EnsureJobsRoot(root); err != nil {
 		t.Fatal(err)
 	}
+	if info, err := os.Stat(filepath.Join(root, "jobs")); err != nil || !info.IsDir() {
+		t.Fatalf("jobs root: info=%v err=%v", info, err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "by-status")); !os.IsNotExist(err) {
+		t.Fatalf("by-status placeholder exists: %v", err)
+	}
+}
+
+func TestWriteAndReadStatus(t *testing.T) {
+	jobDir := t.TempDir()
 	if err := Write(jobDir, Running, "agent active"); err != nil {
 		t.Fatal(err)
 	}
-	if err := Reconcile(root); err != nil {
+	record, err := Read(jobDir)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Lstat(filepath.Join(root, "by-status", "running", "job-1")); err != nil {
-		t.Fatal(err)
+	if record.Status != Running || record.Reason != "agent active" {
+		t.Fatalf("record = %+v", record)
 	}
-
 	if err := Write(jobDir, Waiting, "inquiry"); err != nil {
 		t.Fatal(err)
 	}
-	if err := Reconcile(root); err != nil {
+	record, err = Read(jobDir)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Lstat(filepath.Join(root, "by-status", "running", "job-1")); !os.IsNotExist(err) {
-		t.Fatalf("stale running alias remains: %v", err)
-	}
-	if _, err := os.Lstat(filepath.Join(root, "by-status", "waiting", "job-1")); err != nil {
-		t.Fatal(err)
+	if record.Status != Waiting || record.Reason != "inquiry" {
+		t.Fatalf("record = %+v", record)
 	}
 }
 

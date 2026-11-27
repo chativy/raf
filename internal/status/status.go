@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 )
 
@@ -41,14 +40,9 @@ func Parse(value string) (Status, error) {
 	}
 }
 
-func EnsureRoot(root string) error {
+func EnsureJobsRoot(root string) error {
 	if err := os.MkdirAll(filepath.Join(root, "jobs"), 0o755); err != nil {
 		return fmt.Errorf("create jobs directory: %w", err)
-	}
-	for _, value := range All {
-		if err := os.MkdirAll(filepath.Join(root, "by-status", string(value)), 0o755); err != nil {
-			return fmt.Errorf("create status %s: %w", value, err)
-		}
 	}
 	return nil
 }
@@ -119,52 +113,4 @@ func Read(jobDir string) (Record, error) {
 		return Record{}, err
 	}
 	return record, nil
-}
-
-func Reconcile(root string) error {
-	if err := EnsureRoot(root); err != nil {
-		return err
-	}
-	entries, err := os.ReadDir(filepath.Join(root, "jobs"))
-	if err != nil {
-		return fmt.Errorf("read jobs: %w", err)
-	}
-
-	expected := make(map[string]string)
-	for _, entry := range entries {
-		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
-			continue
-		}
-		record, err := Read(filepath.Join(root, "jobs", entry.Name()))
-		if err != nil {
-			return fmt.Errorf("read job %s status: %w", entry.Name(), err)
-		}
-		expected[filepath.Join(string(record.Status), entry.Name())] = entry.Name()
-	}
-
-	for _, value := range All {
-		dir := filepath.Join(root, "by-status", string(value))
-		links, err := os.ReadDir(dir)
-		if err != nil {
-			return fmt.Errorf("read status directory %s: %w", value, err)
-		}
-		for _, link := range links {
-			path := filepath.Join(dir, link.Name())
-			if _, keep := expected[filepath.Join(string(value), link.Name())]; !keep {
-				if err := os.Remove(path); err != nil {
-					return fmt.Errorf("remove stale status link: %w", err)
-				}
-			}
-		}
-	}
-
-	for key, name := range expected {
-		parts := strings.SplitN(key, string(filepath.Separator), 2)
-		link := filepath.Join(root, "by-status", parts[0], parts[1])
-		target := filepath.Join("..", "..", "jobs", name)
-		if err := os.Symlink(target, link); err != nil && !os.IsExist(err) {
-			return fmt.Errorf("create status link %s: %w", key, err)
-		}
-	}
-	return nil
 }

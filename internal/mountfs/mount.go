@@ -38,7 +38,7 @@ func Mount(stateRoot, mountpoint string) (*Mounted, error) {
 	if err := os.MkdirAll(absoluteRoot, 0o755); err != nil {
 		return nil, fmt.Errorf("create state root: %w", err)
 	}
-	if err := status.EnsureRoot(absoluteRoot); err != nil {
+	if err := status.EnsureJobsRoot(absoluteRoot); err != nil {
 		return nil, err
 	}
 	if err := os.MkdirAll(absoluteMount, 0o755); err != nil {
