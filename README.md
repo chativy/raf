@@ -28,6 +28,31 @@ Implemented:
 The bridge consumes `<state-root>/.raf/events.jsonl`; the Go daemon
 owns filesystem events and the TypeScript worker owns Durable sessions.
 
+## Helpers and Runtime
+
+| Component | Purpose |
+| --- | --- |
+| `npm run up` | Supervisor that starts, monitors, and stops `rafd` and the bridge. |
+| `rafd mount` | Go daemon exposing the macFUSE filesystem and event journal. |
+| `src/main.ts` | TypeScript bridge routing journal events to per-agent workers. |
+| `src/worker.ts` | Persistent Durable worker owning one agent conversation. |
+| `/usr/local/libexec/raf-exec` | Root-owned setuid helper that validates a worker launch and drops to the agent UID/GID. |
+| macFUSE FSKit extension | macOS kernel integration used by `rafd`. |
+
+Runtime locations:
+
+| Path | Contents |
+| --- | --- |
+| `mount/agents/` | Canonical agent filesystem namespace. |
+| `mount/by-status/` | Read-only virtual status view. |
+| `.reactivestate/agents/` | Persistent agent backing directories. |
+| `.reactivestate/.raf/identities.json` | Allocated creator and execution identities. |
+| `.reactivestate/.raf/events.jsonl` | Filesystem trigger journal. |
+| `.reactivestate/.raf/bridge-cursor.json` | Last committed journal offset. |
+| `.reactivestate/.raf/bridge.lock` | Single bridge instance lock. |
+| `.reactivestate/.raf/sessions/` | Pi Durable JSONL session stores. |
+| `.reactivestate/.raf/steer/` | Backing data for virtual steer files. |
+
 ## Requirements
 
 - macOS with macFUSE 5.3 or newer
