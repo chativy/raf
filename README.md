@@ -88,6 +88,12 @@ copies that prompt to the job root and commits it through the normal prompt
 trigger. Without a template prompt, the job waits for the user to write
 `prompt`.
 
+System skills are discovered from `~/.pi/skills` and paths listed in
+`REACTIVEFUSE_SYSTEM_SKILLS`. Job skills are discovered from
+`skills/**/SKILL.md` in the job view. Their names, descriptions, source, and
+paths are added to the agent prompt, and the agent reads the matching
+`SKILL.md` with the `read` tool when the task fits.
+
 Runtime paths belonging to ReactiveFuse state and the mount point are
 automatically excluded from the merged job view when they are below the
 template.
@@ -113,7 +119,7 @@ with a direct write or atomic rename are picked up on the next job view access.
     "authToken": "optional-bearer-token"
   },
   "tools": ["shell", "read", "image", "write"],
-  "skills": "job-only",
+  "skills": "all",
   "overlay": true,
   "maxTurns": 50,
   "stateCommands": {
@@ -130,7 +136,7 @@ with a direct write or atomic rename are picked up on the next job view access.
 | `version` | `1` | `1` | Only config schema version 1 is supported. |
 | `mode` | `"one-shot"`, `"interactive"` | `"one-shot"` | Both modes currently use the same prompt/steer event model. |
 | `overlay` | `true` | `true` | Must currently be `true`; lower files remain unchanged and writes go to `upper/`. |
-| `skills` | `"job-only"` | `"job-only"` | Restricts skill discovery to the job. |
+| `skills` | `"all"`, `"job-only"`, `"system-only"` | `"all"` | Selects system skills, job skills, or both. |
 | `maxTurns` | Integer `>= 0` | `0` | Validated and retained for the future turn limit; the current worker does not forward it to Durable yet. |
 | `tools` | Unique non-empty strings | `["shell", "read", "image", "write"]` | Parsed and validated; the current worker installs the built-in coding tools. |
 | `model.provider` | `"openai"`, `"anthropic"` | `REACTIVEFUSE_MODEL_PROVIDER`, otherwise `"anthropic"` when `ANTHROPIC_MODEL` is set, else `"openai"` | Selects the installed provider. |
@@ -168,6 +174,44 @@ gateway expects Anthropic's `x-api-key` authentication. Resolution order is:
 baseUrl:  model.baseUrl  -> ANTHROPIC_BASE_URL -> Anthropic default
 modelId:  model.modelId  -> REACTIVEFUSE_MODEL_ID -> ANTHROPIC_MODEL
 auth:     model.authToken -> model.apiKey -> ambient credentials
+```
+
+### Skills
+
+Skill discovery uses both system and job sources by default.
+
+| Source | Location |
+| --- | --- |
+| System | `~/.pi/skills` |
+| System | Each directory in `REACTIVEFUSE_SYSTEM_SKILLS` |
+| Job | `<job>/skills` |
+
+`REACTIVEFUSE_SYSTEM_SKILLS` uses the platform path separator, which is `:` on macOS:
+
+```bash
+export REACTIVEFUSE_SYSTEM_SKILLS="$HOME/shared-skills:$HOME/team-skills"
+```
+
+Configured paths are added to the default `~/.pi/skills` path. Codex-specific
+directories are not searched.
+
+The `skills` config field controls which sources are visible:
+
+| Value | Behavior |
+| --- | --- |
+| `"all"` | System and job skills. This is the default. |
+| `"system-only"` | System skills only. |
+| `"job-only"` | Job skills only. |
+
+Skills are files named `SKILL.md`. Frontmatter `name` and `description` are
+shown in the agent prompt with `[system]` or `[job]` and the source path. The
+agent reads a matching skill through the normal `read` tool. Reading an
+advertised system skill outside the job directory is explicitly allowed.
+
+The fullset template includes an example job skill:
+
+```text
+templates/fullset/skills/source-summary/SKILL.md
 ```
 
 `stateCommands` accepts only these target keys:

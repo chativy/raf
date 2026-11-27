@@ -18,7 +18,11 @@ const (
 
 type SkillsMode string
 
-const SkillsJobOnly SkillsMode = "job-only"
+const (
+	SkillsAll        SkillsMode = "all"
+	SkillsJobOnly    SkillsMode = "job-only"
+	SkillsSystemOnly SkillsMode = "system-only"
+)
 
 type ModelConfig struct {
 	Provider      string `json:"provider"`
@@ -45,7 +49,7 @@ func ParseConfig(data []byte) (Config, error) {
 		Version: 1,
 		Mode:    ModeOneShot,
 		Tools:   []string{"shell", "read", "image", "write"},
-		Skills:  SkillsJobOnly,
+		Skills:  SkillsAll,
 		Overlay: true,
 	}
 
@@ -79,8 +83,10 @@ func (c Config) Validate() error {
 	if c.Mode != ModeOneShot && c.Mode != ModeInteractive {
 		return fmt.Errorf("unsupported mode %q", c.Mode)
 	}
-	if c.Skills != SkillsJobOnly {
-		return fmt.Errorf("skills must be %q", SkillsJobOnly)
+	switch c.Skills {
+	case SkillsAll, SkillsJobOnly, SkillsSystemOnly:
+	default:
+		return fmt.Errorf("skills must be %q, %q, or %q", SkillsAll, SkillsJobOnly, SkillsSystemOnly)
 	}
 	if c.MaxTurns < 0 {
 		return fmt.Errorf("maxTurns must be non-negative")

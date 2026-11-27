@@ -7,7 +7,7 @@
     "thinkingLevel": "medium"
   },
   "tools": ["shell", "read", "image", "write"],
-  "skills": "job-only",
+  "skills": "all",
   "overlay": true,
   "maxTurns": 50,
   "stateCommands": {

@@ -102,7 +102,7 @@ records the authoritative owner and creator identities.
     "authToken": "optional-bearer-token"
   },
   "tools": ["shell", "read", "image", "write"],
-  "skills": "job-only",
+  "skills": "all",
   "overlay": true,
   "maxTurns": 50,
   "stateCommands": {
@@ -294,9 +294,11 @@ It creates the runtime directories and shuts both children down together.
 
 ## Skills
 
-Only `jobs/<id>/skills` are advertised to the job. Pi skills remain prompt
-resources, not a dedicated skill tool. A later slice adds server/client skill
-providers with opaque resource IDs.
+System skills come from `~/.pi/skills` and `REACTIVEFUSE_SYSTEM_SKILLS`; job
+skills come from `skills/**/SKILL.md` in the job view. The default policy
+combines both sources. The system prompt lists each source, name, description,
+and path; the agent reads the matching file with the normal `read` tool when
+needed.
 
 ## Images and Other Blobs
 

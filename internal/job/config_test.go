@@ -14,7 +14,7 @@ func TestParseConfigDefaults(t *testing.T) {
 	if config.Version != 1 || config.Mode != ModeOneShot || !config.Overlay {
 		t.Fatalf("unexpected defaults: %+v", config)
 	}
-	if config.Skills != SkillsJobOnly || len(config.Tools) != 4 {
+	if config.Skills != SkillsAll || len(config.Tools) != 4 {
 		t.Fatalf("unexpected config: %+v", config)
 	}
 }

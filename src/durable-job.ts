@@ -29,6 +29,7 @@ import { obj, str, unknown } from "@earendil-works/pi-schema";
 import type { JobConfig, JobIdentity, JournalEvent } from "./protocol.ts";
 import { sessionDir, mountedJobDir } from "./paths.ts";
 import { resolveModelConfig } from "./models.ts";
+import { discoverSkills, skillPrompt } from "./skills.ts";
 import { type InquiryValue, inquiryText, StateFiles } from "./state-files.ts";
 
 const context = BACKGROUND_CONTEXT;
@@ -155,6 +156,7 @@ export class DurableJob {
         };
       },
     });
+    const skills = await discoverSkills(workDir, options.config.skills ?? "all");
     registry.install(CodingTools);
     registry.install(
       defineExtension({
@@ -165,9 +167,13 @@ export class DurableJob {
             "reactivefuse",
             () =>
               `You are executing filesystem job ${options.jobId}. Work only inside the provided working directory. ` +
+              "Reading advertised system skill files outside it is allowed. " +
               "Use ask_user when a human decision is required.",
             { tag: false },
           ),
+          ...(skills.length === 0
+            ? []
+            : [section("skills", () => skillPrompt(skills), { tag: false })]),
         ],
       }),
     );

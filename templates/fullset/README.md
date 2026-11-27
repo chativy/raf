@@ -14,6 +14,7 @@ The template provides:
 - a `prompt` that runs automatically when the template is selected
 - development data under `data/`
 - context documents under `notes/`
+- a reusable job skill under `skills/source-summary/`
 - illustrative assets under `assets/`
 - a state transition hook under `hooks/`
 

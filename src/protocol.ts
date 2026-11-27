@@ -30,6 +30,7 @@ export type WorkerOptions = {
 
 export type JobConfig = {
   readonly stateCommands?: Readonly<Record<string, readonly string[]>>;
+  readonly skills?: "all" | "job-only" | "system-only";
   readonly model?: {
     readonly provider: string;
     readonly modelId: string;
