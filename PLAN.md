@@ -103,7 +103,6 @@ records the authoritative owner and creator identities.
   },
   "tools": ["shell", "read", "image", "write"],
   "skills": "all",
-  "overlay": true,
   "maxTurns": 50,
   "stateCommands": {
     "running": ["./hooks/running.sh"],

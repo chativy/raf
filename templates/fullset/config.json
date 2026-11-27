@@ -8,7 +8,6 @@
   },
   "tools": ["shell", "read", "image", "write"],
   "skills": "all",
-  "overlay": true,
   "maxTurns": 50,
   "stateCommands": {
     "setup": ["./hooks/record-state.sh"],

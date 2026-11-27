@@ -20,7 +20,6 @@ test("bridge routes a journal prompt to a Durable worker", { timeout: 15_000 }, 
       mode: "one-shot",
       model: { provider: "faux", modelId: "faux-1" },
       skills: "job-only",
-      overlay: true,
     }),
   );
   await writeFile(
@@ -130,7 +129,6 @@ test("bridge recovers a queued prompt that was already committed", { timeout: 15
       mode: "one-shot",
       model: { provider: "faux", modelId: "faux-1" },
       skills: "job-only",
-      overlay: true,
     }),
   );
   await writeFile(
@@ -189,7 +187,6 @@ test("a steer event reactivates a done job", { timeout: 15_000 }, async () => {
       mode: "one-shot",
       model: { provider: "faux", modelId: "faux-1" },
       skills: "job-only",
-      overlay: true,
     }),
   );
   await writeFile(

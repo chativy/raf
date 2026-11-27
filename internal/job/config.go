@@ -40,7 +40,6 @@ type Config struct {
 	StateCommands map[string][]string `json:"stateCommands,omitempty"`
 	Tools         []string            `json:"tools"`
 	Skills        SkillsMode          `json:"skills"`
-	Overlay       bool                `json:"overlay"`
 	MaxTurns      int                 `json:"maxTurns"`
 }
 
@@ -50,7 +49,6 @@ func ParseConfig(data []byte) (Config, error) {
 		Mode:    ModeOneShot,
 		Tools:   []string{"shell", "read", "image", "write"},
 		Skills:  SkillsAll,
-		Overlay: true,
 	}
 
 	decoder := json.NewDecoder(bytes.NewReader(data))

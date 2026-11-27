@@ -11,7 +11,7 @@ func TestParseConfigDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if config.Version != 1 || config.Mode != ModeOneShot || !config.Overlay {
+	if config.Version != 1 || config.Mode != ModeOneShot {
 		t.Fatalf("unexpected defaults: %+v", config)
 	}
 	if config.Skills != SkillsAll || len(config.Tools) != 4 {
@@ -22,6 +22,13 @@ func TestParseConfigDefaults(t *testing.T) {
 func TestParseConfigRejectsRemovedWorkingDirectory(t *testing.T) {
 	_, err := ParseConfig([]byte(`{"workingDirectory":"../template"}`))
 	if err == nil || !strings.Contains(err.Error(), "workingDirectory") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestParseConfigRejectsRemovedOverlay(t *testing.T) {
+	_, err := ParseConfig([]byte(`{"overlay":true}`))
+	if err == nil || !strings.Contains(err.Error(), "overlay") {
 		t.Fatalf("got %v", err)
 	}
 }

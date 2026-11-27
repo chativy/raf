@@ -120,7 +120,6 @@ with a direct write or atomic rename are picked up on the next job view access.
   },
   "tools": ["shell", "read", "image", "write"],
   "skills": "all",
-  "overlay": true,
   "maxTurns": 50,
   "stateCommands": {
     "running": ["./hooks/running.sh"],
@@ -135,7 +134,6 @@ with a direct write or atomic rename are picked up on the next job view access.
 | --- | --- | --- | --- |
 | `version` | `1` | `1` | Only config schema version 1 is supported. |
 | `mode` | `"one-shot"`, `"interactive"` | `"one-shot"` | Both modes currently use the same prompt/steer event model. |
-| `overlay` | `true` | `true` | Must currently be `true`; lower files remain unchanged and writes go to `upper/`. |
 | `skills` | `"all"`, `"job-only"`, `"system-only"` | `"all"` | Selects system skills, job skills, or both. |
 | `maxTurns` | Integer `>= 0` | `0` | Validated and retained for the future turn limit; the current worker does not forward it to Durable yet. |
 | `tools` | Unique non-empty strings | `["shell", "read", "image", "write"]` | Parsed and validated; the current worker installs the built-in coding tools. |
