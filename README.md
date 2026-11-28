@@ -314,11 +314,12 @@ against the caller UID by the daemon.
 
 - `prompt` persists after write-close. A non-empty close validates referenced
   `@path` files, sets status to `queued`, and appends one prompt event.
-- `input` is the single follow-up channel after `prompt`. Write and close one
-  message at a time. During an inquiry wait it answers the current question; in
-  `queued`, `running`, or parked-tool `waiting` it appends an input event; in
-  `done` it starts another Durable turn. It is hidden in `setup`, `failed`, and
-  `canceled`.
+- `input` is the single follow-up channel after `prompt`. A normal write-close
+  submits one message. Concurrent producers should append newline-delimited
+  messages with `>>`; each line commits independently. During an inquiry wait
+  it answers the current question; in `queued`, `running`, or parked-tool
+  `waiting` it appends an input event; in `done` it starts another Durable turn.
+  It is hidden in `setup`, `failed`, and `canceled`.
 - `inquiry` is a read-only virtual file. It shows the current `ask_user`
   question only during an inquiry wait. Write answers to `input`, not here.
 - `.template` is an agent-local bootstrap file. Its trimmed, non-empty contents
@@ -352,6 +353,13 @@ or one JSON value:
 ```bash
 printf '%s\n' '{"selected":"b","approved":true}' \
   > mount/agents/agent-001/input
+```
+
+For multiple concurrent writers, append complete newline-delimited messages:
+
+```bash
+printf '%s\n' '{"selected":"b"}' >> mount/agents/agent-001/input
+printf '%s\n' 'continue with the second option' >> mount/agents/agent-001/input
 ```
 
 To cancel an active agent:

@@ -176,8 +176,8 @@ by agent ID, content hash, and run ID.
 initial prompt. No caller content is retained.
 
 ```text
-open/write
-→ final flush/close
+write-close mode: open/write → final flush/close → one message
+append mode:      open/write → each newline → one message
 → route by current state
 → discard the in-memory buffer
 → read returns EOF
@@ -189,8 +189,12 @@ appends a normal input event. After `done`, it removes the completion marker,
 sets status to `running`, and starts another Durable turn in the same
 conversation. `input` is unavailable in `setup`, `failed`, and `canceled`.
 
-An open writer can span multiple writes; final close commits exactly one
-message. Prior messages cannot be read back.
+An open write-close writer can span multiple writes; final close commits exactly
+one message. Concurrent producers use append mode with newline-delimited
+messages. This avoids FSKit combining concurrent opens into one shared handle
+whose close could otherwise expose only the last buffered message.
+
+Prior messages cannot be read back.
 
 FSKit can briefly cache write bytes and size until the inode invalidation from
 close reaches the kernel. The daemon issues content and entry invalidation on
