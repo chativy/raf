@@ -512,6 +512,48 @@ func TestCancelControlMovesAgentToCanceled(t *testing.T) {
 	}
 }
 
+func TestResponseControlCannotBeRenamedOrOverwritten(t *testing.T) {
+	root := t.TempDir()
+	agentPath := "agent-1"
+	agentDir := filepath.Join(root, "agents", agentPath)
+	if err := os.MkdirAll(agentDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	response := filepath.Join(agentDir, agent.ResponseFileName)
+	if err := os.WriteFile(response, []byte("original\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	temporary := filepath.Join(agentDir, "response.jsonl.123.tmp")
+	if err := os.WriteFile(temporary, []byte("replacement\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	identities, err := identity.Open(root, 501)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := identities.Ensure(agentPath, 501); err != nil {
+		t.Fatal(err)
+	}
+	node := &agentNode{
+		agentPath: agentPath,
+		agentDir:  agentDir,
+		control: &controller{
+			identities: identities,
+			adminUID:   501,
+			agentsRoot: filepath.Join(root, "agents"),
+		},
+	}
+	if errno := node.Rename(context.Background(), agent.ResponseFileName, node, "response.backup", 0); errno != accessDenied() {
+		t.Fatalf("rename response = %v", errno)
+	}
+	if errno := node.Rename(context.Background(), filepath.Base(temporary), node, agent.ResponseFileName, 0); errno != accessDenied() {
+		t.Fatalf("overwrite response = %v", errno)
+	}
+	if data, err := os.ReadFile(response); err != nil || string(data) != "original\n" {
+		t.Fatalf("response = %q, %v", data, err)
+	}
+}
+
 func TestInvalidTemplateStillListsRecoveryControls(t *testing.T) {
 	root := t.TempDir()
 	agentDir := filepath.Join(root, "agents", "agent-1")

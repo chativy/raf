@@ -44,6 +44,15 @@ func isReservedAgentName(name string) bool {
 	}
 }
 
+func isMovableControlName(name string) bool {
+	switch name {
+	case agent.ConfigFileName, agent.TemplateFileName, agent.PromptFileName, agent.InquiryFileName:
+		return true
+	default:
+		return false
+	}
+}
+
 func isControlTemporaryName(name string) bool {
 	if !strings.HasSuffix(name, ".tmp") && !strings.HasSuffix(name, "~") {
 		return false
@@ -805,6 +814,9 @@ func (n *agentNode) Rename(ctx context.Context, name string, newParent fs.InodeE
 		if !n.control.authorized(ctx, n.agentPath, true) {
 			return accessDenied()
 		}
+		if !isMovableControlName(name) {
+			return accessDenied()
+		}
 		return n.copyControlToOverlay(name, newName)
 	}
 	if isReservedAgentName(name) {
@@ -904,8 +916,7 @@ func (n *agentNode) copyControlToOverlay(name, newName string) syscall.Errno {
 
 func isWritableControlName(name string) bool {
 	switch name {
-	case agent.ConfigFileName, agent.TemplateFileName, agent.PromptFileName, agent.CancelFileName, agent.InquiryFileName, agent.StatusFileName,
-		agent.DoneFileName, agent.ResponseFileName, agent.FinalResponseFileName:
+	case agent.ConfigFileName, agent.TemplateFileName, agent.PromptFileName, agent.CancelFileName, agent.InquiryFileName:
 		return true
 	default:
 		return false
