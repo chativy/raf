@@ -31,10 +31,6 @@ func (c *controller) canTraverse(ctx context.Context, agentPath string) bool {
 	return c.identities.CanTraverse(agentPath, c.callerUID(ctx))
 }
 
-func (c *controller) canInput(ctx context.Context, agentPath, agentDir string) bool {
-	return c.inputVisible(agentDir) && c.canControl(ctx, agentPath)
-}
-
 func (c *controller) canCancel(ctx context.Context, agentPath string) bool {
 	return c.canControl(ctx, agentPath)
 }

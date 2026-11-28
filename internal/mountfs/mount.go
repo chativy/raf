@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/chativy/raf/internal/event"
@@ -24,6 +25,9 @@ type Mounted struct {
 	Server  server
 	journal *event.Journal
 	control *controller
+	stop    chan struct{}
+	done    chan struct{}
+	once    sync.Once
 }
 
 func Mount(stateRoot, mountpoint string) (*Mounted, error) {
@@ -70,6 +74,7 @@ func Mount(stateRoot, mountpoint string) (*Mounted, error) {
 		journal.Close()
 		return nil, err
 	}
+	control.initializeInputStreams()
 	root := newRoot(absoluteRoot, agents, control)
 
 	timeout := time.Duration(0)
@@ -103,7 +108,13 @@ func Mount(stateRoot, mountpoint string) (*Mounted, error) {
 		journal.Close()
 		return nil, fmt.Errorf("mount %s: %w", absoluteMount, err)
 	}
-	return &Mounted{Server: server, journal: journal, control: control}, nil
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		control.watchInputStreams(stop)
+	}()
+	return &Mounted{Server: server, journal: journal, control: control, stop: stop, done: done}, nil
 }
 
 func (m *Mounted) Wait() {
@@ -111,6 +122,8 @@ func (m *Mounted) Wait() {
 }
 
 func (m *Mounted) Close() error {
+	m.once.Do(func() { close(m.stop) })
+	<-m.done
 	unmountErr := m.Server.Unmount()
 	journalErr := m.journal.Close()
 	if unmountErr != nil {

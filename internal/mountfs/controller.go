@@ -26,6 +26,8 @@ type controller struct {
 	adminUID   uint32
 	agentsRoot string
 	mountRoot  string
+	inputMu    sync.Mutex
+	inputs     map[string]*inputStream
 	configMu   sync.RWMutex
 	overlays   map[string]cachedOverlay
 }
@@ -73,6 +75,9 @@ func (c *controller) commitPrompt(agentPath, agentDir, text string, callerUID ui
 	}
 	if err := resetReservedFiles(agentDir); err != nil {
 		return c.failPrompt(agentPath, agentDir, err)
+	}
+	if err := c.resetInputStream(agentPath); err != nil {
+		return c.failPrompt(agentPath, agentDir, fmt.Errorf("reset input stream: %w", err))
 	}
 	if err := c.writeStatus(agentPath, agentDir, status.Queued, "prompt committed"); err != nil {
 		return err
@@ -432,6 +437,7 @@ func (c *controller) ensurePhysicalControls(agentPath string) error {
 		mode os.FileMode
 	}{
 		{agent.TemplateFileName, 0o600},
+		{agent.InputFileName, 0o600},
 	} {
 		if err := ensureEmptyFile(filepath.Join(agentDir, file.name), file.mode); err != nil {
 			return fmt.Errorf("create %s file: %w", file.name, err)
@@ -461,7 +467,7 @@ func ensureEmptyFile(path string, mode os.FileMode) error {
 }
 
 func (c *controller) populateNewAgent(directory, agentPath string) error {
-	for _, name := range []string{agent.TemplateFileName} {
+	for _, name := range []string{agent.TemplateFileName, agent.InputFileName} {
 		if err := ensureEmptyFile(filepath.Join(directory, name), 0o600); err != nil {
 			return fmt.Errorf("create %s file: %w", name, err)
 		}

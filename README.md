@@ -17,7 +17,7 @@ Implemented:
 - parent-created and user-created subagents
 - merged lower/upper agent-root overlay with copy-up and whiteouts
 - `prompt` write-close trigger and durable event journal
-- `input` write-close virtual message file
+- `input` append-only newline message file
 - `cancel` write-close virtual control for active agents
 - `.template` bootstrap and template-provided `config.json`
 - status records and live nested `by-status/` views
@@ -314,10 +314,10 @@ against the caller UID by the daemon.
 
 - `prompt` persists after write-close. A non-empty close validates referenced
   `@path` files, sets status to `queued`, and appends one prompt event.
-- `input` is the single follow-up channel after `prompt`. A normal write-close
-  submits one message. Concurrent producers should append newline-delimited
-  messages with `>>`; each line commits independently. During an inquiry wait
-  it answers the current question; in `queued`, `running`, or parked-tool
+- `input` is the single follow-up channel after `prompt`. Append one complete
+  newline-terminated JSON or text record per message. The daemon tails the file
+  and commits each complete line independently. During an inquiry wait the next
+  line answers the current question; in `queued`, `running`, or parked-tool
   `waiting` it appends an input event; in `done` it starts another Durable turn.
   It is hidden in `setup`, `failed`, and `canceled`.
 - `inquiry` is a read-only virtual file. It shows the current `ask_user`
@@ -336,26 +336,25 @@ against the caller UID by the daemon.
 - Each status tree exposes `.agent` as the symlink for that agent. For example,
   `by-status/queued/actual/child/.agent`.
 
-`prompt` is created automatically on first agent lookup. `input` is a virtual
-file exposed while the agent accepts follow-up messages.
-FSKit may briefly cache the last write size or bytes immediately after close;
-the inode content is invalidated asynchronously, after which `stat` is zero and
-`cat input` emits nothing.
+`prompt` is created automatically on first agent lookup. `input` is a physical
+append file exposed while the agent accepts follow-up messages. Its existing
+lines remain readable until the next prompt resets the file.
 
 Answer an inquiry with either plain text:
 
 ```bash
-printf '%s\n' 'choose b' > mount/agents/agent-001/input
+printf '%s\n' 'choose b' >> mount/agents/agent-001/input
 ```
 
 or one JSON value:
 
 ```bash
 printf '%s\n' '{"selected":"b","approved":true}' \
-  > mount/agents/agent-001/input
+  >> mount/agents/agent-001/input
 ```
 
-For multiple concurrent writers, append complete newline-delimited messages:
+Always use append mode for follow-up inputs, including multiple concurrent
+writers:
 
 ```bash
 printf '%s\n' '{"selected":"b"}' >> mount/agents/agent-001/input
@@ -416,10 +415,11 @@ Prompts and follow-up inputs are submitted with their event ID as the Durable
   to `input`
 - `done`: final usage and completion record
 
-Each `input` close is one message. Writing one JSON value, as in a single JSONL
-record, passes that value to the tool. Other non-empty content is delivered as
-`{"text": "<contents>"}`. The read-only `inquiry` file disappears from the agent
-view outside the waiting state; inquiry history remains in `response.jsonl`.
+Each complete `input` line is one message. Writing one JSON value, as in a
+single JSONL record, passes that value to the tool. Other non-empty content is
+delivered as `{"text": "<contents>"}`. The read-only `inquiry` file disappears
+from the agent view outside the waiting state; inquiry history remains in
+`response.jsonl`.
 Use `response.md` for the current answer and `response.jsonl` when earlier
 answers, tool calls, inquiries, or errors are needed.
 

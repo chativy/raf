@@ -484,17 +484,16 @@ func TestCancelControlMovesAgentToCanceled(t *testing.T) {
 		adminUID:   501,
 		agentsRoot: filepath.Join(root, "agents"),
 	}
-	node := &inputNode{
+	node := &cancelNode{
 		agentPath: agentPath,
 		agentDir:  agentDir,
-		kind:      "cancel",
 		control:   control,
 	}
 	handle, _, errno := node.Open(context.Background(), uint32(os.O_WRONLY))
 	if errno != 0 {
 		t.Fatal(errno)
 	}
-	cancelHandle, ok := handle.(*inputHandle)
+	cancelHandle, ok := handle.(*cancelHandle)
 	if !ok {
 		t.Fatalf("handle type = %T", handle)
 	}

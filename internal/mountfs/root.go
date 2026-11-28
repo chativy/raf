@@ -59,18 +59,10 @@ func newRoot(stateRoot string, agents fs.InodeEmbedder, control *controller) *ro
 		if childAgentPath, name, ok := directAgentChild(path); ok {
 			agentDir := agent.StoragePath(filepath.Join(stateRoot, "agents"), childAgentPath)
 			switch name {
-			case agent.InputFileName:
-				return &inputNode{
-					agentPath: childAgentPath,
-					agentDir:  agentDir,
-					kind:      "input",
-					control:   control,
-				}
 			case agent.CancelFileName:
-				return &inputNode{
+				return &cancelNode{
 					agentPath: childAgentPath,
 					agentDir:  agentDir,
-					kind:      "cancel",
 					control:   control,
 				}
 			case agent.PromptFileName:
@@ -99,7 +91,7 @@ func newRoot(stateRoot string, agents fs.InodeEmbedder, control *controller) *ro
 					path:      filepath.Join(agentDir, agent.TemplateFileName),
 					control:   control,
 				}
-			case agent.ConfigFileName, agent.StatusFileName, agent.DoneFileName,
+			case agent.ConfigFileName, agent.InputFileName, agent.StatusFileName, agent.DoneFileName,
 				agent.ResponseFileName, agent.FinalResponseFileName:
 				return &securedNode{
 					LoopbackNode: &fs.LoopbackNode{RootData: rootData},

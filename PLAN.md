@@ -172,33 +172,26 @@ by agent ID, content hash, and run ID.
 
 ### input
 
-`input` is the single virtual regular control file for user messages after the
-initial prompt. No caller content is retained.
+`input` is the single append-only control file for user messages after the
+initial prompt.
 
 ```text
-write-close mode: open/write → final flush/close → one message
-append mode:      open/write → each newline → one message
+append/write
+→ daemon observes each complete newline
 → route by current state
-→ discard the in-memory buffer
-→ read returns EOF
+→ append one journal event
 ```
 
-During an inquiry wait, closing `input` appends an answer event carrying the
-current inquiry ID. In `queued`, `running`, or a parked-tool `waiting` state, it
-appends a normal input event. After `done`, it removes the completion marker,
-sets status to `running`, and starts another Durable turn in the same
+During an inquiry wait, the next complete line appends an answer event carrying
+the current inquiry ID. In `queued`, `running`, or a parked-tool `waiting`
+state, it appends a normal input event. After `done`, it removes the completion
+marker, sets status to `running`, and starts another Durable turn in the same
 conversation. `input` is unavailable in `setup`, `failed`, and `canceled`.
 
-An open write-close writer can span multiple writes; final close commits exactly
-one message. Concurrent producers use append mode with newline-delimited
-messages. This avoids FSKit combining concurrent opens into one shared handle
-whose close could otherwise expose only the last buffered message.
-
-Prior messages cannot be read back.
-
-FSKit can briefly cache write bytes and size until the inode invalidation from
-close reaches the kernel. The daemon issues content and entry invalidation on
-flush; after that, `stat` reports zero and reads return EOF.
+The daemon tails the physical append file and commits complete lines in file
+order. Concurrent producers must use append mode and emit one complete
+newline-delimited record per message. This avoids relying on FSKit open/close
+handle boundaries, which can be shared across concurrent writers.
 
 ### cancel
 
@@ -361,8 +354,8 @@ needed.
 - status aliases expose agents under their current status.
 - explicit `@path` references are parsed without claiming ownership of arbitrary
   prose paths.
-- prompt and input commit only after writer close.
-- input retains no contents; cached write data is invalidated after close.
+- prompt commits after writer close.
+- input commits each complete newline record in file order.
 - user-created and parent-created agents allocate distinct execution identities.
 - creator write access is revoked when the prompt is committed.
 - nested agents appear under their semantic paths in events and status views.

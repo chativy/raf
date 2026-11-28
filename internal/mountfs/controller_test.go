@@ -181,8 +181,8 @@ func TestEnsurePhysicalControlsCreatesEmptyBootstrap(t *testing.T) {
 	if info, err := os.Stat(filepath.Join(agentDir, agent.TemplateFileName)); err != nil || !info.Mode().IsRegular() || info.Size() != 0 {
 		t.Fatalf("template placeholder: info=%v err=%v", info, err)
 	}
-	if _, err := os.Stat(filepath.Join(agentDir, agent.InputFileName)); !os.IsNotExist(err) {
-		t.Fatalf("physical input placeholder exists: %v", err)
+	if info, err := os.Stat(filepath.Join(agentDir, agent.InputFileName)); err != nil || !info.Mode().IsRegular() || info.Size() != 0 {
+		t.Fatalf("input placeholder: info=%v err=%v", info, err)
 	}
 	if _, err := os.Stat(filepath.Join(root, "templates", "repository", agent.ConfigFileName)); !os.IsNotExist(err) {
 		t.Fatalf("default template was created: %v", err)
