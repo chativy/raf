@@ -6,7 +6,7 @@ import test from "node:test";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { DurableAgent } from "../src/durable-agent.ts";
-import { sessionDir } from "../src/paths.ts";
+import { inquiryDataPath, sessionDir } from "../src/paths.ts";
 
 test("a prompt runs through Durable and writes response, done, and status", async () => {
   const root = await mkdtemp(join(tmpdir(), "raf-durable-"));
@@ -166,7 +166,6 @@ test("an inquiry answer wakes the parked Durable tool", async () => {
       model: { provider: "faux", modelId: "faux-1" },
     },
     models,
-    answerPollMs: 10,
   });
   agent.startLiveUpdates();
   const running = agent.submit({
@@ -179,13 +178,23 @@ test("an inquiry answer wakes the parked Durable tool", async () => {
     text: "Ask before continuing",
     createdAt: new Date().toISOString(),
   });
-  const inquiryPath = join(agentDir, "inquiry");
+  const inquiryPath = inquiryDataPath(stateRoot, agentId);
   const inquiry = await waitForInquiry(inquiryPath);
   const inquiryRecord = inquiry as {
     readonly id: string;
     readonly taskId: number;
   };
-  await writeFile(inquiryPath, "yes\n");
+  await agent.answer({
+    id: "answer-1",
+    kind: "answer",
+    agentId,
+    inquiryId: inquiry.id,
+    creatorUid: 501,
+    principalUid: 45000,
+    principalGid: 45000,
+    text: "yes",
+    createdAt: new Date().toISOString(),
+  });
   assert.equal(await running, "done");
   await agent.close();
   assert.match(await readFile(join(agentDir, "response.md"), "utf8"), /Continued/);
@@ -231,7 +240,6 @@ test("a JSON inquiry answer reaches the tool as structured JSON", async () => {
       model: { provider: "faux", modelId: "faux-1" },
     },
     models,
-    answerPollMs: 10,
   });
   agent.startLiveUpdates();
   const running = agent.submit({
@@ -244,9 +252,19 @@ test("a JSON inquiry answer reaches the tool as structured JSON", async () => {
     text: "Ask for a choice",
     createdAt: new Date().toISOString(),
   });
-  const inquiryPath = join(agentDir, "inquiry");
+  const inquiryPath = inquiryDataPath(stateRoot, agentId);
   const inquiry = await waitForInquiry(inquiryPath);
-  await writeFile(inquiryPath, JSON.stringify({ selected: "b", approved: true }));
+  await agent.answer({
+    id: "answer-json",
+    kind: "answer",
+    agentId,
+    inquiryId: inquiry.id,
+    creatorUid: 501,
+    principalUid: 45000,
+    principalGid: 45000,
+    text: JSON.stringify({ selected: "b", approved: true }),
+    createdAt: new Date().toISOString(),
+  });
   assert.equal(await running, "done");
   await agent.close();
   assert.equal((await waitForInquiry(inquiryPath)).id, inquiry.id);

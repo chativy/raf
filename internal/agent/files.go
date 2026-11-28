@@ -10,22 +10,25 @@ const (
 	ConfigFileName        = "config.json"
 	TemplateFileName      = ".template"
 	PromptFileName        = "prompt"
-	SteerFileName         = "steer"
+	InputFileName         = "input"
 	CancelFileName        = "cancel"
 	ResponseFileName      = "response.jsonl"
 	FinalResponseFileName = "response.md"
 	StatusFileName        = "status.json"
 	DoneFileName          = "done"
 	InquiryFileName       = "inquiry"
+	InquiryDataFileName   = "current.json"
 	InquiriesDirName      = "inquiries"
-	AnswersDirName        = "answers"
-	InputsDirName         = "inputs"
 	SkillsDirName         = "skills"
 	AgentsDirName         = "agents"
 	EmptyLowerDirName     = ".lower"
 	UpperDirName          = "upper"
 	SubagentsDirName      = AgentsDirName
 )
+
+func InquiryDataPath(agentDir string) string {
+	return filepath.Join(agentDir, InquiriesDirName, InquiryDataFileName)
+}
 
 func ValidateID(id string) error {
 	if id == "" {

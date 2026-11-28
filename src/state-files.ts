@@ -1,5 +1,5 @@
 // Agent output files are replaced atomically or appended one complete record at a time.
-import { appendFile, mkdir, readFile, readdir, rename, unlink, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { AgentConfig, AgentIdentity } from "./protocol.ts";
 import { runStateCommand } from "./state-commands.ts";
@@ -16,12 +16,14 @@ export type InquiryValue = {
 
 export class StateFiles {
   readonly #agentDir: string;
+  readonly #inquiryPath: string;
   readonly #identity: AgentIdentity;
   readonly #config: AgentConfig | undefined;
   #queue: Promise<unknown> = Promise.resolve();
 
-  constructor(agentDir: string, identity: AgentIdentity, config?: AgentConfig) {
+  constructor(agentDir: string, inquiryPath: string, identity: AgentIdentity, config?: AgentConfig) {
     this.#agentDir = agentDir;
+    this.#inquiryPath = inquiryPath;
     this.#identity = identity;
     this.#config = config;
   }
@@ -79,84 +81,36 @@ export class StateFiles {
     });
   }
 
-  restoreInquiry(value: InquiryValue): Promise<void> {
-    return this.#serialize(async () => {
-      await replaceFile(join(this.#agentDir, "inquiry"), inquiryText(value));
-    });
-  }
-
   writeInquiry(value: InquiryValue): Promise<boolean> {
     return this.#serialize(async () => {
-      const path = join(this.#agentDir, "inquiry");
-      const existing = await readFile(path, "utf8").catch((error: unknown) => {
+      const existing = await readFile(this.#inquiryPath, "utf8").catch((error: unknown) => {
         if (isMissing(error)) return undefined;
         throw error;
       });
       if (existing !== undefined && existing !== "") {
         const current = asInquiry(parseJson(existing));
         if (current?.id === value.id) return false;
-        if (current === undefined && (await this.#lastInquiryId()) === value.id) {
-          if (await this.#hasInquiryAnswer(value.id)) {
-            await replaceFile(path, inquiryText(value));
-          }
-          return false;
-        }
       }
-      await replaceFile(path, inquiryText(value));
+      await replaceFile(this.#inquiryPath, inquiryText(value));
       return true;
     });
   }
 
   async readLatestInquiry(): Promise<InquiryValue | undefined> {
     const candidates: InquiryValue[] = [];
-    const current = parseJson(await readFile(join(this.#agentDir, "inquiry"), "utf8").catch(() => ""));
+    const current = parseJson(await readFile(this.#inquiryPath, "utf8").catch(() => ""));
     const currentInquiry = asInquiry(current);
     if (currentInquiry !== undefined) candidates.push(currentInquiry);
 
     const responseValue = await this.#lastInquiry();
     if (responseValue !== undefined) candidates.push(responseValue);
 
-    try {
-      const entries = await readdir(join(this.#agentDir, "inquiries"));
-      for (const entry of entries) {
-        if (!entry.endsWith(".json")) continue;
-        const value = asInquiry(parseJson(await readFile(join(this.#agentDir, "inquiries", entry), "utf8")));
-        if (value !== undefined) candidates.push(value);
-      }
-    } catch (error) {
-      if (!isMissing(error)) throw error;
-    }
     candidates.sort((left, right) => right.createdAt.localeCompare(left.createdAt));
     return candidates[0];
   }
 
   readStatus(): Promise<AgentStatus | undefined> {
     return readStatus(join(this.#agentDir, "status.json"));
-  }
-
-  async #lastInquiryId(): Promise<string | undefined> {
-    return (await this.#lastInquiry())?.id;
-  }
-
-  async #hasInquiryAnswer(inquiryId: string): Promise<boolean> {
-    let contents: string;
-    try {
-      contents = await readFile(join(this.#agentDir, "response.jsonl"), "utf8");
-    } catch (error) {
-      if (isMissing(error)) return false;
-      throw error;
-    }
-    return contents.split("\n").some((line) => {
-      const value = parseJson(line);
-      return (
-        typeof value === "object" &&
-        value !== null &&
-        "type" in value &&
-        value.type === "inquiry.answer" &&
-        "inquiryId" in value &&
-        value.inquiryId === inquiryId
-      );
-    });
   }
 
   async #lastInquiry(): Promise<InquiryValue | undefined> {
@@ -210,7 +164,7 @@ async function replaceFile(path: string, value: string): Promise<void> {
   await rename(temporary, path);
 }
 
-export function inquiryText(value: InquiryValue): string {
+function inquiryText(value: InquiryValue): string {
   return `${JSON.stringify(value, null, 2)}\n`;
 }
 

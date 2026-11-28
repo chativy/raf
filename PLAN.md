@@ -5,8 +5,9 @@ Status: filesystem, nested identities, and Pi Durable bridge core implemented
 ## Product
 
 RAF exposes a filesystem-driven agent interface backed by Pi Durable.
-A user prepares an agent directory, writes a prompt, watches response files, steers
-the running agent, and answers inquiries using filesystem operations.
+A user prepares an agent directory, writes a prompt, watches response files,
+continues the agent through one input file, and answers inquiries through that
+same input file.
 
 The Go daemon owns the filesystem and event journal. A TypeScript bridge owns Pi
 Durable sessions, model calls, tools, and skills.
@@ -25,7 +26,7 @@ mount/
 │       ├── .template
 │       ├── config.json
 │       ├── prompt
-│       ├── steer
+│       ├── input
 │       ├── cancel
 │       ├── response.jsonl
 │       ├── response.md
@@ -73,7 +74,7 @@ Creation permission and ownership are separate:
 - `prompt` close changes status to `queued`, activates the identity, and
   revokes creator write access.
 - The parent can read child status and results after activation, but cannot
-  modify or steer the child.
+  modify or send input to the child.
 - A child cannot access its parent or siblings.
 
 The bridge launches workloads through the installed setuid
@@ -169,23 +170,27 @@ open/write
 The prompt remains readable after the run starts. A prompt close is idempotent
 by agent ID, content hash, and run ID.
 
-### steer
+### input
 
-`steer` is a virtual regular control file. No caller content is retained.
+`input` is the single virtual regular control file for user messages after the
+initial prompt. No caller content is retained.
 
 ```text
 open/write
 → final flush/close
-→ commit one steering message
+→ route by current state
 → discard the in-memory buffer
 → read returns EOF
 ```
 
+During an inquiry wait, closing `input` appends an answer event carrying the
+current inquiry ID. In `queued`, `running`, or a parked-tool `waiting` state, it
+appends a normal input event. After `done`, it removes the completion marker,
+sets status to `running`, and starts another Durable turn in the same
+conversation. `input` is unavailable in `setup`, `failed`, and `canceled`.
+
 An open writer can span multiple writes; final close commits exactly one
 message. Prior messages cannot be read back.
-A steer while running is queued by Durable. A steer after `done` removes the
-completion marker, sets status to `running`, and starts a new Durable run for
-the same conversation.
 
 FSKit can briefly cache write bytes and size until the inode invalidation from
 close reaches the kernel. The daemon issues content and entry invalidation on
@@ -198,12 +203,14 @@ write-close supplies the cancellation reason; an empty write uses `user
 canceled`. The daemon records `status=canceled`, appends a cancel event, and
 the bridge aborts the active Durable conversation before stopping its worker.
 
-### inquiry answers
+### inquiry
 
-The agent-level `inquiry` file is visible only during an inquiry wait. Rewriting
-it with JSON passes the parsed JSON value to the tool; other content is wrapped
-as `{"text": "<contents>"}`. Every question and answer is recorded in
-`response.jsonl`, and the inquiry file is hidden again after the wait ends.
+The agent-level `inquiry` file is a read-only view of the current `ask_user`
+question. It is visible only during an inquiry wait. Answers are written to
+`input`: one JSON value, as in a single JSONL record, passes the parsed value to
+the tool; other content is wrapped as `{"text": "<contents>"}`. Every question
+and answer is recorded in `response.jsonl`, and `inquiry` is hidden after the
+wait ends.
 
 ### done
 
@@ -288,14 +295,14 @@ speaking JSON lines over stdin/stdout.
 `npm run up` supervises the Go mount and TypeScript bridge as one process tree.
 It creates the runtime directories and shuts both children down together.
 
-- Prompt and steer event IDs are Durable `requestId` values.
+- Prompt and input event IDs are Durable `requestId` values.
 - The worker opens JSONL storage under `.raf/sessions/`.
 - `LiveDoc` updates `response.md`; committed tool start, status, and end records
   append to `response.jsonl`.
 - Settled submissions append answers and write `done` when all active work ends.
-- `ask_user` writes the agent-level `inquiry`, records the question in
-  `response.jsonl`, parks on a typed Durable signal, and wakes when the inquiry
-  is answered.
+- `ask_user` writes the hidden current question, exposes it through the
+  read-only `inquiry` view, records the question in `response.jsonl`, parks on a
+  typed Durable signal, and wakes when `input` submits its answer.
 - Workers are launched through `raf-exec` when a privileged launch path
   is configured.
 
@@ -322,7 +329,7 @@ needed.
 
 - FUSE operations append a change journal record after completion.
 - The bridge maintains a durable cursor.
-- Prompt and steer partial writes never trigger work.
+- Prompt and input partial writes never trigger work.
 - Reopening the mount reconciles the status view from Durable and local status
   records.
 - Unmount stops new triggers, drains current filesystem operations, commits the
@@ -332,11 +339,11 @@ needed.
 
 1. Complete: configuration, status model, control buffers, reference parsing
 2. Complete: agent preparation and isolated upper workspace
-3. Complete: FSKit mount and close-triggered prompt/steer events
+3. Complete: FSKit mount and close-triggered prompt/input events
 4. Complete: logical `by-status` views in the FUSE namespace
 5. Complete: live lower/upper overlay with copy-up and whiteouts
 6. Complete: nested agents, execution identities, provisioning revocation
-7. Complete: Pi Durable bridge, prompt/steer routing, inquiry answers, done output
+7. Complete: Pi Durable bridge, prompt/input routing, inquiry answers, done output
 8. Next: privileged end-to-end launch validation and client/server tool routing
 9. Then: artifacts, image processors, and recovery failure injection
 
@@ -350,8 +357,8 @@ needed.
 - status aliases expose agents under their current status.
 - explicit `@path` references are parsed without claiming ownership of arbitrary
   prose paths.
-- prompt and steer commit only after writer close.
-- steer retains no contents; cached write data is invalidated after close.
+- prompt and input commit only after writer close.
+- input retains no contents; cached write data is invalidated after close.
 - user-created and parent-created agents allocate distinct execution identities.
 - creator write access is revoked when the prompt is committed.
 - nested agents appear under their semantic paths in events and status views.

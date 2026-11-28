@@ -134,32 +134,43 @@ func resetReservedFiles(agentDir string) error {
 	if err := os.Remove(filepath.Join(agentDir, agent.DoneFileName)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("reset done file: %w", err)
 	}
-	for _, name := range []string{agent.SteerFileName} {
-		if err := os.Truncate(filepath.Join(agentDir, name), 0); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("reset %s file: %w", name, err)
-		}
-	}
 	return nil
 }
 
-func (c *controller) commitSteer(agentPath, text string) error {
+func (c *controller) commitInput(agentPath, agentDir, text string, callerUID uint32) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if strings.TrimSpace(text) == "" {
 		return nil
 	}
-	agentStatus, err := status.Read(agent.StoragePath(c.agentsRoot, agentPath))
+	if !c.identities.CanAccess(agentPath, callerUID, true) {
+		return fmt.Errorf("identity %d cannot write agent %q", callerUID, agentPath)
+	}
+	agentStatus, err := status.Read(agentDir)
 	if err != nil {
 		return err
 	}
 	if agentStatus.Status == status.Setup {
 		return fmt.Errorf("agent %q is not active", agentPath)
 	}
+	if agentStatus.Status == status.Failed || agentStatus.Status == status.Canceled {
+		return fmt.Errorf("agent %q is not accepting input", agentPath)
+	}
 	record, exists := c.identities.Record(agentPath)
 	if !exists {
 		return fmt.Errorf("identity for agent %q is missing", agentPath)
 	}
-	return c.journal.Append(event.Steer, agentPath, text, record.CreatorUID, record.UID, record.GID)
+	if inquiryID, waiting := c.inquiryID(agentDir); waiting {
+		return c.journal.AppendAnswer(
+			agentPath,
+			text,
+			inquiryID,
+			record.CreatorUID,
+			record.UID,
+			record.GID,
+		)
+	}
+	return c.journal.Append(event.Input, agentPath, text, record.CreatorUID, record.UID, record.GID)
 }
 
 func (c *controller) commitCancel(agentPath, agentDir, reason string, callerUID uint32) error {
@@ -421,7 +432,6 @@ func (c *controller) ensurePhysicalControls(agentPath string) error {
 		mode os.FileMode
 	}{
 		{agent.TemplateFileName, 0o600},
-		{agent.SteerFileName, 0o600},
 	} {
 		if err := ensureEmptyFile(filepath.Join(agentDir, file.name), file.mode); err != nil {
 			return fmt.Errorf("create %s file: %w", file.name, err)
@@ -451,7 +461,7 @@ func ensureEmptyFile(path string, mode os.FileMode) error {
 }
 
 func (c *controller) populateNewAgent(directory, agentPath string) error {
-	for _, name := range []string{agent.TemplateFileName, agent.SteerFileName} {
+	for _, name := range []string{agent.TemplateFileName} {
 		if err := ensureEmptyFile(filepath.Join(directory, name), 0o600); err != nil {
 			return fmt.Errorf("create %s file: %w", name, err)
 		}

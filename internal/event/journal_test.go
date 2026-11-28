@@ -14,7 +14,7 @@ func TestJournalAppendsCompleteEvents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := journal.Append(Steer, "agent-1", "focus on tests", 501, 45000, 45000); err != nil {
+	if err := journal.Append(Input, "agent-1", "focus on tests", 501, 45000, 45000); err != nil {
 		t.Fatal(err)
 	}
 	if err := journal.Close(); err != nil {
@@ -31,7 +31,7 @@ func TestJournalAppendsCompleteEvents(t *testing.T) {
 	if err := json.NewDecoder(bufio.NewReader(file)).Decode(&decoded); err != nil {
 		t.Fatal(err)
 	}
-	if decoded.Kind != Steer || decoded.AgentID != "agent-1" || decoded.Text != "focus on tests" {
+	if decoded.Kind != Input || decoded.AgentID != "agent-1" || decoded.Text != "focus on tests" {
 		t.Fatalf("got %+v", decoded)
 	}
 	if decoded.CreatorUID != 501 || decoded.PrincipalUID != 45000 || decoded.PrincipalGID != 45000 {
@@ -39,5 +39,30 @@ func TestJournalAppendsCompleteEvents(t *testing.T) {
 	}
 	if decoded.TextSHA256 != HashText(decoded.Text) {
 		t.Fatalf("unexpected hash %q", decoded.TextSHA256)
+	}
+}
+
+func TestJournalAnswerCarriesInquiryID(t *testing.T) {
+	root := t.TempDir()
+	journal, err := OpenJournal(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := journal.AppendAnswer("agent-1", `{"selected":"b"}`, "inquiry-1", 501, 45000, 45000); err != nil {
+		t.Fatal(err)
+	}
+	if err := journal.Close(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(root, ".raf", "events.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded Event
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded.Kind != Answer || decoded.InquiryID != "inquiry-1" {
+		t.Fatalf("got %+v", decoded)
 	}
 }

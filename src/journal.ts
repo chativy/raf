@@ -85,13 +85,14 @@ function parseEvent(line: string): JournalEvent {
   if (
     typeof value.id !== "string" ||
     (value.kind !== "prompt" &&
-      value.kind !== "steer" &&
+      value.kind !== "input" &&
       value.kind !== "answer" &&
       value.kind !== "cancel") ||
     typeof value.agentId !== "string" ||
     typeof value.creatorUid !== "number" ||
     typeof value.principalUid !== "number" ||
     typeof value.principalGid !== "number" ||
+    (value.inquiryId !== undefined && typeof value.inquiryId !== "string") ||
     typeof value.createdAt !== "string"
   ) {
     throw new Error("Invalid journal event");

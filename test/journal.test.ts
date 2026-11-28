@@ -11,7 +11,7 @@ test("journal reads complete lines and commits its cursor explicitly", async () 
   const tail = new JournalTail(journal, join(root, "cursor.json"));
   const event = {
     id: "event-1",
-    kind: "prompt",
+    kind: "input",
     agentId: "agent-1",
     creatorUid: 501,
     principalUid: 45000,
@@ -34,4 +34,9 @@ test("journal reads complete lines and commits its cursor explicitly", async () 
   const second = await tail.read();
   assert.deepEqual(second.events.map((item) => item.id), ["event-2"]);
   await second.commit();
+
+  await appendFile(journal, `${JSON.stringify({ ...event, id: "event-3", kind: "answer", inquiryId: "inquiry-1" })}\n`);
+  const third = await tail.read();
+  assert.equal(third.events[0]?.inquiryId, "inquiry-1");
+  await third.commit();
 });

@@ -74,6 +74,22 @@ input.on("line", (line) => {
     void shutdown(true);
     return;
   }
+  if (command.type === "answer") {
+    const operation = agent
+      .answer(command.event)
+      .catch((error: unknown) => {
+        send({
+          type: "log",
+          level: "error",
+          message: error instanceof Error ? error.message : String(error),
+        });
+      })
+      .finally(() => {
+        pending.delete(operation);
+      });
+    pending.add(operation);
+    return;
+  }
   const operation = agent
     .submit(command.event)
     .then((status) => {

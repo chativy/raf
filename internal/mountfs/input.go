@@ -1,4 +1,4 @@
-// Write-close control files accept messages while exposing no readable contents.
+// Write-close input controls accept messages while exposing no readable contents.
 package mountfs
 
 import (
@@ -11,7 +11,7 @@ import (
 	"github.com/hanwen/go-fuse/v3/fuse"
 )
 
-type steerNode struct {
+type inputNode struct {
 	fs.Inode
 	agentPath string
 	agentDir  string
@@ -21,14 +21,14 @@ type steerNode struct {
 
 type controlMessageKind string
 
-func (n *steerNode) Access(ctx context.Context, mask uint32) syscall.Errno {
+func (n *inputNode) Access(ctx context.Context, mask uint32) syscall.Errno {
 	if n.allowed(ctx) {
 		return 0
 	}
 	return accessDenied()
 }
 
-func (n *steerNode) Getattr(ctx context.Context, handle fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
+func (n *inputNode) Getattr(ctx context.Context, handle fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
 	if !n.allowed(ctx) {
 		return accessDenied()
 	}
@@ -38,12 +38,12 @@ func (n *steerNode) Getattr(ctx context.Context, handle fs.FileHandle, out *fuse
 	return 0
 }
 
-func (n *steerNode) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint32, syscall.Errno) {
+func (n *inputNode) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint32, syscall.Errno) {
 	if !n.allowed(ctx) {
 		return nil, 0, accessDenied()
 	}
 	access := flags & syscall.O_ACCMODE
-	return &steerHandle{
+	return &inputHandle{
 		node:      n,
 		agentPath: n.agentPath,
 		agentDir:  n.agentDir,
@@ -54,13 +54,13 @@ func (n *steerNode) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint
 	}, fuse.FOPEN_DIRECT_IO | fuse.FOPEN_PURGE_ATTR | fuse.FOPEN_PURGE_UBC, 0
 }
 
-func (n *steerNode) Setattr(ctx context.Context, handle fs.FileHandle, input *fuse.SetAttrIn, out *fuse.AttrOut) syscall.Errno {
+func (n *inputNode) Setattr(ctx context.Context, handle fs.FileHandle, input *fuse.SetAttrIn, out *fuse.AttrOut) syscall.Errno {
 	return n.Getattr(ctx, handle, out)
 }
 
-type steerHandle struct {
+type inputHandle struct {
 	mu        sync.Mutex
-	node      *steerNode
+	node      *inputNode
 	agentPath string
 	agentDir  string
 	kind      controlMessageKind
@@ -72,11 +72,11 @@ type steerHandle struct {
 	commitErr error
 }
 
-func (h *steerHandle) Read(ctx context.Context, destination []byte, offset int64) (fuse.ReadResult, syscall.Errno) {
+func (h *inputHandle) Read(ctx context.Context, destination []byte, offset int64) (fuse.ReadResult, syscall.Errno) {
 	return fuse.ReadResultData(nil), 0
 }
 
-func (h *steerHandle) Write(ctx context.Context, data []byte, offset int64) (uint32, syscall.Errno) {
+func (h *inputHandle) Write(ctx context.Context, data []byte, offset int64) (uint32, syscall.Errno) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if !h.writable || !h.control.identities.CanAccess(h.agentPath, h.callerUID, true) {
@@ -93,7 +93,7 @@ func (h *steerHandle) Write(ctx context.Context, data []byte, offset int64) (uin
 	return uint32(len(data)), 0
 }
 
-func (h *steerHandle) Flush(ctx context.Context) syscall.Errno {
+func (h *inputHandle) Flush(ctx context.Context) syscall.Errno {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.committed {
@@ -113,7 +113,7 @@ func (h *steerHandle) Flush(ctx context.Context) syscall.Errno {
 	if h.kind == "cancel" {
 		h.commitErr = h.control.commitCancel(h.agentPath, h.agentDir, text, h.callerUID)
 	} else if text != "" {
-		h.commitErr = h.control.commitSteer(h.agentPath, text)
+		h.commitErr = h.control.commitInput(h.agentPath, h.agentDir, text, h.callerUID)
 	}
 	if h.node != nil {
 		if errno := h.node.NotifyContent(0, 0); errno != 0 && h.commitErr == nil {
@@ -128,24 +128,24 @@ func (h *steerHandle) Flush(ctx context.Context) syscall.Errno {
 	return fs.ToErrno(h.commitErr)
 }
 
-func (n *steerNode) allowed(ctx context.Context) bool {
+func (n *inputNode) allowed(ctx context.Context) bool {
 	if n.kind == "cancel" {
 		return n.control.canCancel(ctx, n.agentPath)
 	}
-	return n.control.canSteer(ctx, n.agentPath)
+	return n.control.canInput(ctx, n.agentPath, n.agentDir)
 }
 
-func (h *steerHandle) Fsync(ctx context.Context, flags uint32) syscall.Errno {
+func (h *inputHandle) Fsync(ctx context.Context, flags uint32) syscall.Errno {
 	return 0
 }
 
-func (h *steerHandle) Getattr(ctx context.Context, out *fuse.AttrOut) syscall.Errno {
+func (h *inputHandle) Getattr(ctx context.Context, out *fuse.AttrOut) syscall.Errno {
 	out.Attr.Mode = fuse.S_IFREG | 0o600
 	out.Attr.Size = 0
 	applyOwner(&out.Attr, h.control.owner(h.agentPath))
 	return 0
 }
 
-func (h *steerHandle) Release(ctx context.Context) syscall.Errno {
+func (h *inputHandle) Release(ctx context.Context) syscall.Errno {
 	return h.Flush(ctx)
 }

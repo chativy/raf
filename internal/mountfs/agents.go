@@ -35,9 +35,9 @@ type subagentsNode struct {
 
 func isReservedAgentName(name string) bool {
 	switch name {
-	case agent.ConfigFileName, agent.TemplateFileName, agent.PromptFileName, agent.SteerFileName, agent.CancelFileName, agent.InquiryFileName,
+	case agent.ConfigFileName, agent.TemplateFileName, agent.PromptFileName, agent.InputFileName, agent.CancelFileName, agent.InquiryFileName,
 		agent.StatusFileName, agent.DoneFileName, agent.ResponseFileName, agent.FinalResponseFileName,
-		agent.SubagentsDirName, agent.EmptyLowerDirName, agent.UpperDirName, agent.InquiriesDirName, agent.AnswersDirName:
+		agent.SubagentsDirName, agent.EmptyLowerDirName, agent.UpperDirName, agent.InquiriesDirName:
 		return true
 	default:
 		return false
@@ -46,7 +46,7 @@ func isReservedAgentName(name string) bool {
 
 func isMovableControlName(name string) bool {
 	switch name {
-	case agent.ConfigFileName, agent.TemplateFileName, agent.PromptFileName, agent.InquiryFileName:
+	case agent.ConfigFileName, agent.TemplateFileName, agent.PromptFileName:
 		return true
 	default:
 		return false
@@ -61,7 +61,7 @@ func isControlTemporaryName(name string) bool {
 		agent.ConfigFileName,
 		agent.TemplateFileName,
 		agent.PromptFileName,
-		agent.SteerFileName,
+		agent.InputFileName,
 		agent.CancelFileName,
 		agent.InquiryFileName,
 		agent.StatusFileName,
@@ -363,7 +363,7 @@ func (n *agentNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut)
 		return child, errno
 	}
 	switch name {
-	case agent.EmptyLowerDirName, agent.UpperDirName, agent.InquiriesDirName, agent.AnswersDirName:
+	case agent.EmptyLowerDirName, agent.UpperDirName, agent.InquiriesDirName:
 		return nil, syscall.ENOENT
 	case agent.PromptFileName:
 		if !authorized {
@@ -375,17 +375,17 @@ func (n *agentNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut)
 		out.Attr.Mode = fuse.S_IFREG | 0o600
 		applyOwner(&out.Attr, n.control.owner(n.agentPath))
 		return n.NewInode(ctx, n.promptNode(), fs.StableAttr{Mode: fuse.S_IFREG}), 0
-	case agent.SteerFileName:
-		if !n.control.canSteer(ctx, n.agentPath) {
+	case agent.InputFileName:
+		if !n.control.canInput(ctx, n.agentPath, n.agentDir) {
 			return nil, accessDenied()
 		}
 		out.Attr.Mode = fuse.S_IFREG | 0o600
 		out.Attr.Size = 0
 		applyOwner(&out.Attr, n.control.owner(n.agentPath))
-		return n.NewInode(ctx, &steerNode{
+		return n.NewInode(ctx, &inputNode{
 			agentPath: n.agentPath,
 			agentDir:  n.agentDir,
-			kind:      "steer",
+			kind:      "input",
 			control:   n.control,
 		}, fs.StableAttr{Mode: fuse.S_IFREG}), 0
 	case agent.CancelFileName:
@@ -398,7 +398,7 @@ func (n *agentNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut)
 		out.Attr.Mode = fuse.S_IFREG | 0o600
 		out.Attr.Size = 0
 		applyOwner(&out.Attr, n.control.owner(n.agentPath))
-		return n.NewInode(ctx, &steerNode{
+		return n.NewInode(ctx, &inputNode{
 			agentPath: n.agentPath,
 			agentDir:  n.agentDir,
 			kind:      "cancel",
@@ -408,20 +408,20 @@ func (n *agentNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut)
 		if !n.control.inquiryVisible(n.agentDir) {
 			return nil, syscall.ENOENT
 		}
-		info, err := os.Lstat(filepath.Join(n.agentDir, name))
+		info, err := os.Lstat(agent.InquiryDataPath(n.agentDir))
 		if err != nil {
 			return nil, fs.ToErrno(err)
 		}
 		setEntry(out, info)
+		out.Attr.Mode &^= 0o222
 		applyOwner(&out.Attr, n.control.owner(n.agentPath))
+		attr := stableAttr(info)
+		attr.Mode = fuse.S_IFREG | 0o444
 		return n.NewInode(ctx, &inquiryNode{
-			securedNode: &securedNode{
-				LoopbackNode: &fs.LoopbackNode{RootData: n.RootData},
-				agentPath:    n.agentPath,
-				control:      n.control,
-			},
-			agentDir: n.agentDir,
-		}, stableAttr(info)), 0
+			agentPath: n.agentPath,
+			agentDir:  n.agentDir,
+			control:   n.control,
+		}, attr), 0
 	case agent.ConfigFileName:
 		if !authorized {
 			return nil, accessDenied()
@@ -541,7 +541,7 @@ func (n *agentNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
 		agent.ConfigFileName,
 		agent.TemplateFileName,
 		agent.PromptFileName,
-		agent.SteerFileName,
+		agent.InputFileName,
 		agent.CancelFileName,
 		agent.InquiryFileName,
 		agent.StatusFileName,
@@ -552,7 +552,6 @@ func (n *agentNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
 		agent.EmptyLowerDirName,
 		agent.UpperDirName,
 		agent.InquiriesDirName,
-		agent.AnswersDirName,
 	} {
 		delete(resultByName, name)
 	}
@@ -565,14 +564,22 @@ func (n *agentNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
 		agent.ConfigFileName,
 		agent.TemplateFileName,
 		agent.PromptFileName,
-		agent.SteerFileName,
+		agent.InputFileName,
 		agent.InquiryFileName,
 		agent.StatusFileName,
 		agent.DoneFileName,
 		agent.ResponseFileName,
 		agent.FinalResponseFileName,
 	} {
-		if name == agent.PromptFileName || name == agent.SteerFileName || name == agent.CancelFileName {
+		if name == agent.PromptFileName {
+			mode := uint32(fuse.S_IFREG | 0o600)
+			resultByName[name] = fuse.DirEntry{Name: name, Mode: mode}
+			continue
+		}
+		if name == agent.InputFileName && !n.control.inputVisible(n.agentDir) {
+			continue
+		}
+		if name == agent.InputFileName {
 			mode := uint32(fuse.S_IFREG | 0o600)
 			resultByName[name] = fuse.DirEntry{Name: name, Mode: mode}
 			continue
@@ -587,7 +594,11 @@ func (n *agentNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
 			continue
 		}
 		if info, err := os.Lstat(filepath.Join(n.agentDir, name)); err == nil {
-			resultByName[name] = fuse.DirEntry{Name: name, Mode: posixMode(info.Mode())}
+			mode := info.Mode()
+			if name == agent.InquiryFileName {
+				mode &^= 0o222
+			}
+			resultByName[name] = fuse.DirEntry{Name: name, Mode: posixMode(mode)}
 		}
 	}
 	if layersReady {
@@ -641,20 +652,20 @@ func (n *agentNode) Create(ctx context.Context, name string, flags uint32, mode 
 		out.Attr.Mode = fuse.S_IFREG | 0o600
 		applyOwner(&out.Attr, n.control.owner(n.agentPath))
 		return n.NewInode(ctx, prompt, fs.StableAttr{Mode: fuse.S_IFREG}), handle, fuseFlags, 0
-	case agent.SteerFileName:
-		steer := &steerNode{agentPath: n.agentPath, agentDir: n.agentDir, kind: "steer", control: n.control}
-		handle, fuseFlags, errno := steer.Open(ctx, flags)
+	case agent.InputFileName:
+		input := &inputNode{agentPath: n.agentPath, agentDir: n.agentDir, kind: "input", control: n.control}
+		handle, fuseFlags, errno := input.Open(ctx, flags)
 		if errno != 0 {
 			return nil, nil, 0, errno
 		}
 		out.Attr.Mode = fuse.S_IFREG | 0o600
 		applyOwner(&out.Attr, n.control.owner(n.agentPath))
-		return n.NewInode(ctx, steer, fs.StableAttr{Mode: fuse.S_IFREG}), handle, fuseFlags, 0
+		return n.NewInode(ctx, input, fs.StableAttr{Mode: fuse.S_IFREG}), handle, fuseFlags, 0
 	case agent.CancelFileName:
 		if !n.control.cancelVisible(n.agentDir) {
 			return nil, nil, 0, syscall.ENOENT
 		}
-		cancel := &steerNode{agentPath: n.agentPath, agentDir: n.agentDir, kind: "cancel", control: n.control}
+		cancel := &inputNode{agentPath: n.agentPath, agentDir: n.agentDir, kind: "cancel", control: n.control}
 		handle, fuseFlags, errno := cancel.Open(ctx, flags)
 		if errno != 0 {
 			return nil, nil, 0, errno
@@ -663,14 +674,7 @@ func (n *agentNode) Create(ctx context.Context, name string, flags uint32, mode 
 		applyOwner(&out.Attr, n.control.owner(n.agentPath))
 		return n.NewInode(ctx, cancel, fs.StableAttr{Mode: fuse.S_IFREG}), handle, fuseFlags, 0
 	case agent.InquiryFileName:
-		if !n.control.inquiryVisible(n.agentDir) {
-			return nil, nil, 0, syscall.ENOENT
-		}
-		child, handle, fuseFlags, errno := n.LoopbackNode.Create(ctx, name, flags, mode, out)
-		if errno == 0 {
-			applyOwner(&out.Attr, n.control.owner(n.agentPath))
-		}
-		return child, handle, fuseFlags, errno
+		return nil, nil, 0, accessDenied()
 	case agent.ConfigFileName:
 		layers, err := n.control.layersFor(n.agentPath, n.agentDir)
 		if err != nil {
@@ -842,7 +846,7 @@ func (n *agentNode) Rename(ctx context.Context, name string, newParent fs.InodeE
 		if newParentPath != "." || flags != 0 || !isWritableControlName(newName) {
 			return accessDenied()
 		}
-		if newName == agent.CancelFileName {
+		if newName == agent.CancelFileName || newName == agent.InputFileName {
 			data, err := os.ReadFile(filepath.Join(n.agentDir, name))
 			if err != nil {
 				return fs.ToErrno(err)
@@ -850,7 +854,15 @@ func (n *agentNode) Rename(ctx context.Context, name string, newParent fs.InodeE
 			if err := os.Remove(filepath.Join(n.agentDir, name)); err != nil {
 				return fs.ToErrno(err)
 			}
-			return fs.ToErrno(n.control.commitCancel(
+			if newName == agent.CancelFileName {
+				return fs.ToErrno(n.control.commitCancel(
+					n.agentPath,
+					n.agentDir,
+					string(data),
+					n.control.callerUID(ctx),
+				))
+			}
+			return fs.ToErrno(n.control.commitInput(
 				n.agentPath,
 				n.agentDir,
 				string(data),
@@ -916,7 +928,7 @@ func (n *agentNode) copyControlToOverlay(name, newName string) syscall.Errno {
 
 func isWritableControlName(name string) bool {
 	switch name {
-	case agent.ConfigFileName, agent.TemplateFileName, agent.PromptFileName, agent.CancelFileName, agent.InquiryFileName:
+	case agent.ConfigFileName, agent.TemplateFileName, agent.PromptFileName, agent.InputFileName, agent.CancelFileName:
 		return true
 	default:
 		return false
@@ -933,7 +945,7 @@ func (n *agentNode) promptNode() *promptNode {
 }
 
 func (n *agentNode) ensureControlFiles() error {
-	for _, name := range []string{agent.TemplateFileName, agent.PromptFileName, agent.SteerFileName} {
+	for _, name := range []string{agent.TemplateFileName, agent.PromptFileName} {
 		if err := ensureEmptyFile(filepath.Join(n.agentDir, name), 0o600); err != nil {
 			return err
 		}

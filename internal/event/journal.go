@@ -16,7 +16,7 @@ type Kind string
 
 const (
 	Prompt Kind = "prompt"
-	Steer  Kind = "steer"
+	Input  Kind = "input"
 	Answer Kind = "answer"
 	Cancel Kind = "cancel"
 )
@@ -30,6 +30,7 @@ type Event struct {
 	PrincipalGID uint32    `json:"principalGid"`
 	Text         string    `json:"text,omitempty"`
 	TextSHA256   string    `json:"textSha256,omitempty"`
+	InquiryID    string    `json:"inquiryId,omitempty"`
 	CreatedAt    time.Time `json:"createdAt"`
 }
 
@@ -55,6 +56,29 @@ func OpenJournal(root string) (*Journal, error) {
 }
 
 func (j *Journal) Append(kind Kind, agentID, text string, creatorUID, principalUID, principalGID uint32) error {
+	return j.append(kind, agentID, text, "", creatorUID, principalUID, principalGID)
+}
+
+func (j *Journal) AppendAnswer(
+	agentID string,
+	text string,
+	inquiryID string,
+	creatorUID uint32,
+	principalUID uint32,
+	principalGID uint32,
+) error {
+	return j.append(Answer, agentID, text, inquiryID, creatorUID, principalUID, principalGID)
+}
+
+func (j *Journal) append(
+	kind Kind,
+	agentID string,
+	text string,
+	inquiryID string,
+	creatorUID uint32,
+	principalUID uint32,
+	principalGID uint32,
+) error {
 	id, err := eventID()
 	if err != nil {
 		return err
@@ -68,6 +92,7 @@ func (j *Journal) Append(kind Kind, agentID, text string, creatorUID, principalU
 		PrincipalGID: principalGID,
 		Text:         text,
 		TextSHA256:   HashText(text),
+		InquiryID:    inquiryID,
 		CreatedAt:    time.Now().UTC(),
 	}
 	data, err := json.Marshal(event)

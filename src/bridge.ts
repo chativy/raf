@@ -6,7 +6,7 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { JournalTail } from "./journal.ts";
 import { readIdentity } from "./identity.ts";
-import { backingAgentDir, mountedAgentDir, sessionDir } from "./paths.ts";
+import { backingAgentDir, inquiryDataPath, mountedAgentDir, sessionDir } from "./paths.ts";
 import type { AgentConfig, AgentIdentity, JournalEvent, WorkerCommand, WorkerMessage } from "./protocol.ts";
 import { StateFiles } from "./state-files.ts";
 
@@ -65,11 +65,14 @@ export class Bridge {
       await this.#workers.get(event.agentId)?.cancel();
       return;
     }
-    if (event.kind !== "prompt" && event.kind !== "steer") return;
     try {
       const existing = this.#workers.get(event.agentId);
       const worker = existing ?? (await this.#workerFor(event.agentId));
-      await worker.send({ type: event.kind, event });
+      if (event.kind === "answer") {
+        await worker.answer(event);
+      } else {
+        await worker.send({ type: event.kind, event });
+      }
     } catch (error) {
       await this.#markWorkerFailure(event.agentId, error);
     }
@@ -186,7 +189,12 @@ export class Bridge {
         (data) => JSON.parse(data) as AgentConfig,
         () => undefined,
       );
-      const stateFiles = new StateFiles(agentDir, identity, config);
+      const stateFiles = new StateFiles(
+        agentDir,
+        inquiryDataPath(this.#options.stateRoot, agentId),
+        identity,
+        config,
+      );
       await stateFiles.writeStatus("failed", message);
     } catch (statusError) {
       process.stderr.write(`[bridge] ${agentId}: unable to write failure status: ${errorText(statusError)}\n`);
@@ -309,6 +317,10 @@ class AgentWorker {
     if (!this.running) throw new Error(`worker ${this.#agentId} is not running`);
     if (!this.#process.stdin.writable) throw new Error(`worker ${this.#agentId} stdin is closed`);
     this.#process.stdin.write(`${JSON.stringify(command)}\n`);
+  }
+
+  async answer(event: JournalEvent): Promise<void> {
+    await this.send({ type: "answer", event });
   }
 
   async stop(): Promise<void> {

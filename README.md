@@ -17,7 +17,7 @@ Implemented:
 - parent-created and user-created subagents
 - merged lower/upper agent-root overlay with copy-up and whiteouts
 - `prompt` write-close trigger and durable event journal
-- `steer` write-close virtual message file
+- `input` write-close virtual message file
 - `cancel` write-close virtual control for active agents
 - `.template` bootstrap and template-provided `config.json`
 - status records and live nested `by-status/` views
@@ -51,7 +51,7 @@ Runtime locations:
 | `.rafstate/.raf/bridge-cursor.json` | Last committed journal offset. |
 | `.rafstate/.raf/bridge.lock` | Single bridge instance lock. |
 | `.rafstate/.raf/sessions/` | Pi Durable JSONL session stores. |
-| `.rafstate/.raf/steer/` | Backing data for virtual steer files. |
+| `.rafstate/agents/.../inquiries/current.json` | Backing data for the read-only `inquiry` view. |
 
 ## Requirements
 
@@ -159,7 +159,7 @@ with a direct write or atomic rename are picked up on the next agent view access
 | Field | Accepted values | Default | Behavior |
 | --- | --- | --- | --- |
 | `version` | `1` | `1` | Only config schema version 1 is supported. |
-| `mode` | `"one-shot"`, `"interactive"` | `"one-shot"` | Both modes currently use the same prompt/steer event model. |
+| `mode` | `"one-shot"`, `"interactive"` | `"one-shot"` | Both modes currently use the same prompt/input event model. |
 | `skills` | `"all"`, `"agent-only"`, `"system-only"` | `"all"` | Selects system skills, agent skills, or both. |
 | `maxTurns` | Integer `>= 0` | `0` | Validated and retained for the future turn limit; the current worker does not forward it to Durable yet. |
 | `tools` | Unique non-empty strings | `["shell", "read", "image", "write"]` | Parsed and validated; the current worker installs the built-in coding tools. |
@@ -314,14 +314,18 @@ against the caller UID by the daemon.
 
 - `prompt` persists after write-close. A non-empty close validates referenced
   `@path` files, sets status to `queued`, and appends one prompt event.
+- `input` is the single follow-up channel after `prompt`. Write and close one
+  message at a time. During an inquiry wait it answers the current question; in
+  `queued`, `running`, or parked-tool `waiting` it appends an input event; in
+  `done` it starts another Durable turn. It is hidden in `setup`, `failed`, and
+  `canceled`.
+- `inquiry` is a read-only virtual file. It shows the current `ask_user`
+  question only during an inquiry wait. Write answers to `input`, not here.
 - `.template` is an agent-local bootstrap file. Its trimmed, non-empty contents
   select the overlay lower directory and make the template's `config.json` the
   initial logical agent config. If that template has a non-empty `prompt`, it is
   copied to the agent prompt and committed on close. An empty value uses the
   agent-local working set.
-- `steer` is a virtual regular file. Write and close one message at a time. A
-  steer on a `done` agent removes `done`, changes status to `running`, and starts
-  a new Durable run. Its backing remains empty and read returns EOF.
 - `cancel` is visible only while status is `queued`, `running`, or `waiting`.
   Write and close a reason, or write an empty file, to move the agent to
   `canceled` and abort its active Durable run. Reads return EOF.
@@ -331,10 +335,24 @@ against the caller UID by the daemon.
 - Each status tree exposes `.agent` as the symlink for that agent. For example,
   `by-status/queued/actual/child/.agent`.
 
-`prompt` and `steer` are created automatically on first agent lookup.
+`prompt` is created automatically on first agent lookup. `input` is a virtual
+file exposed while the agent accepts follow-up messages.
 FSKit may briefly cache the last write size or bytes immediately after close;
 the inode content is invalidated asynchronously, after which `stat` is zero and
-`cat steer` emits nothing.
+`cat input` emits nothing.
+
+Answer an inquiry with either plain text:
+
+```bash
+printf '%s\n' 'choose b' > mount/agents/agent-001/input
+```
+
+or one JSON value:
+
+```bash
+printf '%s\n' '{"selected":"b","approved":true}' \
+  > mount/agents/agent-001/input
+```
 
 To cancel an active agent:
 
@@ -350,13 +368,13 @@ printf '%s\n' 'stop requested' > mount/agents/agent-001/cancel
 | --- | --- |
 | `setup` | Agent creation or discovery; an empty prompt also leaves the agent in setup. |
 | `queued` | Non-empty `prompt` write-close. |
-| `running` | The bridge dispatches a prompt or steer to the worker, or an inquiry answer resumes it. |
+| `running` | The bridge dispatches a prompt or input to the worker, or an inquiry answer resumes it. |
 | `waiting` | `ask_user` or a tool parked in a waiting/sleeping state. |
 | `done` | Every active submission settled successfully. |
 | `failed` | Prompt/config/reference validation error, worker launch failure, or model/tool exception. |
 | `canceled` | Writing and closing `cancel` while the agent is active. |
 
-`done`, `failed`, and `canceled` are terminal. A new steer can reactivate a
+`done`, `failed`, and `canceled` are terminal. A new input can reactivate a
 `done` agent. `cancel` is visible only in `queued`, `running`, or `waiting`;
 writing an empty cancel file uses `user canceled` as the reason.
 
@@ -378,7 +396,7 @@ Anthropic-compatible endpoints can be selected by `model.baseUrl` in
 `direnv exec ..` loads the parent `.envrc` so `ANTHROPIC_AUTH_TOKEN` is available
 to both the bridge and workers.
 
-Prompts and steers are submitted with their event ID as the Durable
+Prompts and follow-up inputs are submitted with their event ID as the Durable
 `requestId`. Worker output is written to:
 
 - `response.jsonl`: start, inquiry, inquiry answer, tool start/status/end, final
@@ -386,13 +404,14 @@ Prompts and steers are submitted with their event ID as the Durable
 - `response.md`: only the latest assistant response text. It is cleared for a
   new prompt, replaced as partial text arrives, and replaced again with the
   final answer. Responses are not appended.
-- `inquiry`: visible only while waiting on an `ask_user` question; writing a
-  replacement value answers it
+- `inquiry`: read-only while waiting on an `ask_user` question; write the answer
+  to `input`
 - `done`: final usage and completion record
 
-Writing JSON to `inquiry` passes that JSON value to the tool. Other non-empty
-content is delivered as `{"text": "<contents>"}`. The file disappears from the
-agent view outside the waiting state; inquiry history remains in `response.jsonl`.
+Each `input` close is one message. Writing one JSON value, as in a single JSONL
+record, passes that value to the tool. Other non-empty content is delivered as
+`{"text": "<contents>"}`. The read-only `inquiry` file disappears from the agent
+view outside the waiting state; inquiry history remains in `response.jsonl`.
 Use `response.md` for the current answer and `response.jsonl` when earlier
 answers, tool calls, inquiries, or errors are needed.
 

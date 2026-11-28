@@ -14,6 +14,10 @@ export function backingAgentDir(stateRoot: string, agentId: string): string {
   return join(stateRoot, "agents", storageRelative(agentId));
 }
 
+export function inquiryDataPath(stateRoot: string, agentId: string): string {
+  return join(backingAgentDir(stateRoot, agentId), "inquiries", "current.json");
+}
+
 export function sessionDir(stateRoot: string, agentId: string): string {
   return join(stateRoot, ".raf", "sessions", storageRelative(agentId));
 }

@@ -25,7 +25,7 @@ func (b *ControlBuffer) Commit() (string, error) {
 	text := strings.TrimSpace(string(b.pending))
 	if text == "" {
 		b.pending = nil
-		return "", fmt.Errorf("steer message is empty")
+		return "", fmt.Errorf("control message is empty")
 	}
 	b.pending = nil
 	return text, nil

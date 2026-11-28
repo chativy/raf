@@ -66,10 +66,13 @@ func TestAgentReaddirReturnsUniqueNames(t *testing.T) {
 		}
 		seen[entry.Name] = struct{}{}
 	}
-	for _, name := range []string{agent.ConfigFileName, agent.SubagentsDirName, agent.PromptFileName, agent.SteerFileName, "input.txt"} {
+	for _, name := range []string{agent.ConfigFileName, agent.SubagentsDirName, agent.PromptFileName, "input.txt"} {
 		if _, exists := seen[name]; !exists {
 			t.Fatalf("missing entry %q in %v", name, seen)
 		}
+	}
+	if _, exists := seen[agent.InputFileName]; exists {
+		t.Fatalf("input is visible while setup in %v", seen)
 	}
 	if _, exists := seen[agent.InquiryFileName]; exists {
 		t.Fatalf("inquiry is visible outside inquiry state in %v", seen)
@@ -481,7 +484,7 @@ func TestCancelControlMovesAgentToCanceled(t *testing.T) {
 		adminUID:   501,
 		agentsRoot: filepath.Join(root, "agents"),
 	}
-	node := &steerNode{
+	node := &inputNode{
 		agentPath: agentPath,
 		agentDir:  agentDir,
 		kind:      "cancel",
@@ -491,7 +494,7 @@ func TestCancelControlMovesAgentToCanceled(t *testing.T) {
 	if errno != 0 {
 		t.Fatal(errno)
 	}
-	cancelHandle, ok := handle.(*steerHandle)
+	cancelHandle, ok := handle.(*inputHandle)
 	if !ok {
 		t.Fatalf("handle type = %T", handle)
 	}
@@ -593,7 +596,7 @@ func TestInvalidTemplateStillListsRecoveryControls(t *testing.T) {
 		}
 		seen[entry.Name] = struct{}{}
 	}
-	for _, name := range []string{agent.TemplateFileName, agent.PromptFileName, agent.SteerFileName} {
+	for _, name := range []string{agent.TemplateFileName, agent.PromptFileName} {
 		if _, exists := seen[name]; !exists {
 			t.Fatalf("missing recovery control %q in %v", name, seen)
 		}
@@ -604,7 +607,7 @@ func TestInvalidTemplateStillListsRecoveryControls(t *testing.T) {
 }
 
 func TestControlTemporaryNames(t *testing.T) {
-	for _, name := range []string{"status.json.123.tmp", "config.json.tmp", ".template.tmp", "response.md.123.tmp", "inquiry.123.tmp", "done~"} {
+	for _, name := range []string{"status.json.123.tmp", "config.json.tmp", ".template.tmp", "response.md.123.tmp", "inquiry.123.tmp", "input.123.tmp", "done~"} {
 		if !isControlTemporaryName(name) {
 			t.Fatalf("%q was not recognized", name)
 		}

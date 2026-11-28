@@ -31,8 +31,8 @@ func (c *controller) canTraverse(ctx context.Context, agentPath string) bool {
 	return c.identities.CanTraverse(agentPath, c.callerUID(ctx))
 }
 
-func (c *controller) canSteer(ctx context.Context, agentPath string) bool {
-	return c.canControl(ctx, agentPath)
+func (c *controller) canInput(ctx context.Context, agentPath, agentDir string) bool {
+	return c.inputVisible(agentDir) && c.canControl(ctx, agentPath)
 }
 
 func (c *controller) canCancel(ctx context.Context, agentPath string) bool {
@@ -74,8 +74,30 @@ func writeOpen(flags uint32) bool {
 }
 
 func (c *controller) inquiryVisible(agentDir string) bool {
+	_, visible := c.inquiryID(agentDir)
+	return visible
+}
+
+func (c *controller) inquiryID(agentDir string) (string, bool) {
 	record, err := status.Read(agentDir)
-	return err == nil && record.Status == status.Waiting && strings.HasPrefix(record.Reason, "inquiry ")
+	if err != nil || record.Status != status.Waiting || !strings.HasPrefix(record.Reason, "inquiry ") {
+		return "", false
+	}
+	id := strings.TrimSpace(strings.TrimPrefix(record.Reason, "inquiry "))
+	return id, id != ""
+}
+
+func (c *controller) inputVisible(agentDir string) bool {
+	record, err := status.Read(agentDir)
+	if err != nil {
+		return false
+	}
+	switch record.Status {
+	case status.Queued, status.Running, status.Waiting, status.Done:
+		return true
+	default:
+		return false
+	}
 }
 
 func (c *controller) cancelVisible(agentDir string) bool {

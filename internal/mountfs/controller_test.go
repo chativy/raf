@@ -181,8 +181,8 @@ func TestEnsurePhysicalControlsCreatesEmptyBootstrap(t *testing.T) {
 	if info, err := os.Stat(filepath.Join(agentDir, agent.TemplateFileName)); err != nil || !info.Mode().IsRegular() || info.Size() != 0 {
 		t.Fatalf("template placeholder: info=%v err=%v", info, err)
 	}
-	if info, err := os.Stat(filepath.Join(agentDir, agent.SteerFileName)); err != nil || !info.Mode().IsRegular() || info.Size() != 0 {
-		t.Fatalf("steer placeholder: info=%v err=%v", info, err)
+	if _, err := os.Stat(filepath.Join(agentDir, agent.InputFileName)); !os.IsNotExist(err) {
+		t.Fatalf("physical input placeholder exists: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(root, "templates", "repository", agent.ConfigFileName)); !os.IsNotExist(err) {
 		t.Fatalf("default template was created: %v", err)
@@ -215,6 +215,51 @@ func TestInquiryVisibleOnlyWhileWaiting(t *testing.T) {
 	}
 	if control.inquiryVisible(agentDir) {
 		t.Fatal("inquiry is visible after done")
+	}
+}
+
+func TestInputAnswerTargetsPendingInquiry(t *testing.T) {
+	root := t.TempDir()
+	agentPath := "agent-1"
+	agentDir := filepath.Join(root, "agents", agentPath)
+	if err := os.MkdirAll(agentDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := status.Write(agentDir, status.Waiting, "inquiry inquiry-42"); err != nil {
+		t.Fatal(err)
+	}
+	journal, err := event.OpenJournal(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer journal.Close()
+	identities, err := identity.Open(root, 501)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := identities.Ensure(agentPath, 501); err != nil {
+		t.Fatal(err)
+	}
+	control := &controller{
+		journal:    journal,
+		identities: identities,
+		adminUID:   501,
+		agentsRoot: filepath.Join(root, "agents"),
+	}
+	if err := control.commitInput(agentPath, agentDir, `{"selected":"b"}`, 501); err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.Open(filepath.Join(root, ".raf", "events.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	var decoded event.Event
+	if err := json.NewDecoder(bufio.NewReader(file)).Decode(&decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded.Kind != event.Answer || decoded.InquiryID != "inquiry-42" {
+		t.Fatalf("got %+v", decoded)
 	}
 }
 

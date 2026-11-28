@@ -172,8 +172,8 @@ test("bridge recovers a queued prompt that was already committed", { timeout: 15
   }
 });
 
-test("a steer event reactivates a done agent", { timeout: 15_000 }, async () => {
-  const root = await mkdtemp(join(tmpdir(), "raf-steer-"));
+test("an input event reactivates a done agent", { timeout: 15_000 }, async () => {
+  const root = await mkdtemp(join(tmpdir(), "raf-input-"));
   const stateRoot = join(root, "state");
   const mountRoot = join(root, "mount");
   const agentId = "agent-1";
@@ -211,7 +211,7 @@ test("a steer event reactivates a done agent", { timeout: 15_000 }, async () => 
   );
 
   const previous = process.env.RAF_TEST_RESPONSE;
-  process.env.RAF_TEST_RESPONSE = "First answer.||Steered answer.";
+  process.env.RAF_TEST_RESPONSE = "First answer.||Follow-up answer.";
   const bridge = new Bridge({ stateRoot, mountRoot, pollMs: 20, useInstalledHelper: false });
   const running = bridge.run();
   try {
@@ -219,8 +219,8 @@ test("a steer event reactivates a done agent", { timeout: 15_000 }, async () => 
     await writeFile(
       journal,
       `${JSON.stringify({
-        id: "steer-1",
-        kind: "steer",
+        id: "input-1",
+        kind: "input",
         agentId,
         creatorUid: 501,
         principalUid: 45000,
@@ -230,7 +230,7 @@ test("a steer event reactivates a done agent", { timeout: 15_000 }, async () => 
       })}\n`,
       { flag: "a" },
     );
-    await waitForContent(join(agentDir, "response.md"), "Steered answer.");
+    await waitForContent(join(agentDir, "response.md"), "Follow-up answer.");
   } finally {
     await bridge.stop();
     await running;

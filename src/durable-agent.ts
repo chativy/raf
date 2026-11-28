@@ -1,7 +1,5 @@
 // One DurableAgent owns the Pi conversation and durable task scheduler for one filesystem agent.
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Models } from "@earendil-works/pi-ai/models";
 import type { AssistantMessage, ToolCall } from "@earendil-works/pi-ai";
@@ -27,10 +25,10 @@ import { openNodeJsonlStorage } from "@earendil-works/pi-durable/storage/jsonl/n
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { obj, str, unknown } from "@earendil-works/pi-schema";
 import type { AgentConfig, AgentIdentity, JournalEvent } from "./protocol.ts";
-import { sessionDir, mountedAgentDir } from "./paths.ts";
+import { inquiryDataPath, sessionDir, mountedAgentDir } from "./paths.ts";
 import { resolveModelConfig } from "./models.ts";
 import { discoverSkills, skillPrompt } from "./skills.ts";
-import { type InquiryValue, inquiryText, StateFiles } from "./state-files.ts";
+import { type InquiryValue, StateFiles } from "./state-files.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -47,7 +45,6 @@ type DurableAgentOptions = {
   readonly identity: AgentIdentity;
   readonly config: AgentConfig;
   readonly models: Models;
-  readonly answerPollMs?: number;
 };
 
 type InquiryState = {
@@ -71,13 +68,12 @@ export class DurableAgent {
   readonly #stateFiles: StateFiles;
   readonly #harness: Harness;
   readonly #root: Awaited<ReturnType<Harness["root"]>>;
-  readonly #answerWatch: ReturnType<typeof setInterval>;
   readonly #liveWatch: DocumentWatch<LiveState>;
   readonly #answers = new Set<string>();
+  readonly #answering = new Set<string>();
   readonly #toolCalls = new Map<string, ToolCallState>();
   readonly #modelToolCalls = new Map<string, ToolCall>();
   readonly #inquiryState: InquiryState;
-  #answerCandidate: { readonly raw: string; readonly seenAt: number } | undefined;
   #active = 0;
   #failed = false;
   #responseText = "";
@@ -97,11 +93,6 @@ export class DurableAgent {
     this.#liveWatch = liveWatch;
     this.#stateFiles = stateFiles;
     this.#inquiryState = inquiryState;
-    this.#answerWatch = setInterval(
-      () => void this.#deliverAnswers(),
-      options.answerPollMs ?? 250,
-    );
-    this.#answerWatch.unref();
   }
 
   static async open(options: DurableAgentOptions): Promise<DurableAgent> {
@@ -111,6 +102,7 @@ export class DurableAgent {
     const inquiryState: InquiryState = { pending: undefined };
     const stateFiles = new StateFiles(
       mountedAgentDir(options.mountRoot, options.agentId),
+      inquiryDataPath(options.stateRoot, options.agentId),
       options.identity,
       options.config,
     );
@@ -118,14 +110,13 @@ export class DurableAgent {
     if (status === "waiting") {
       const restoredInquiry = await stateFiles.readLatestInquiry();
       if (restoredInquiry !== undefined) {
-        const created = await stateFiles.writeInquiry(restoredInquiry);
+        await stateFiles.writeInquiry(restoredInquiry);
         inquiryState.pending = restoredInquiry;
-        if (created) await stateFiles.appendResponse(restoredInquiry);
       }
     }
     const askUser = defineTool({
       name: "ask_user",
-      description: "Ask the user a blocking question through the agent inquiries directory",
+      description: "Ask the user a blocking question through the read-only agent inquiry file",
       parameters: obj({ question: str() }),
       replay: "safe",
       async execute({ question }, api, ctx) {
@@ -144,10 +135,10 @@ export class DurableAgent {
           taskId: api.taskId,
           createdAt: new Date().toISOString(),
         };
-        await stateFiles.writeStatus("waiting", `inquiry ${inquiryId}`);
         const created = await stateFiles.writeInquiry(inquiry);
         inquiryState.pending = inquiry;
         if (created) await stateFiles.appendResponse(inquiry);
+        await stateFiles.writeStatus("waiting", `inquiry ${inquiryId}`);
         return {
           sleep: {
             checkpoint: { inquiryId },
@@ -460,7 +451,6 @@ export class DurableAgent {
   async close(): Promise<void> {
     if (this.#closed) return;
     this.#closed = true;
-    clearInterval(this.#answerWatch);
     await this.#liveWatch.stop();
     await this.#harness.close(context);
   }
@@ -469,25 +459,22 @@ export class DurableAgent {
     await this.#root.abort(context);
   }
 
-  async #deliverAnswers(): Promise<void> {
+  async answer(event: JournalEvent): Promise<void> {
     const pending = this.#inquiryState.pending;
-    if (this.#closed || pending === undefined) return;
-    const path = join(mountedAgentDir(this.#options.mountRoot, this.#options.agentId), "inquiry");
+    if (
+      this.#closed ||
+      pending === undefined ||
+      this.#answers.has(pending.id) ||
+      this.#answering.has(pending.id)
+    ) {
+      return;
+    }
+    if (event.inquiryId !== pending.id) {
+      throw new Error(`answer targets ${event.inquiryId ?? "no inquiry"}, but ${pending.id} is pending`);
+    }
+    this.#answering.add(pending.id);
     try {
-      const raw = (await readFile(path, "utf8")).trim();
-      if (raw === "" || raw === inquiryText(pending).trim()) {
-        this.#answerCandidate = undefined;
-        return;
-      }
-      const now = Date.now();
-      if (this.#answerCandidate?.raw !== raw) {
-        this.#answerCandidate = { raw, seenAt: now };
-        return;
-      }
-      if (now - this.#answerCandidate.seenAt < Math.max(50, this.#options.answerPollMs ?? 250)) return;
-      const value = parseAnswer(raw);
-      const fingerprint = `${pending.id}:${JSON.stringify(value)}`;
-      if (this.#answers.has(fingerprint)) return;
+      const value = parseAnswer(event.text ?? "");
       const result = await this.#harness.signal(
         pending.taskId as TaskId,
         Answer as SignalToken<unknown>,
@@ -495,30 +482,28 @@ export class DurableAgent {
         value,
         context,
       );
-      if (result === "delivered" || result === "duplicate") {
-        this.#answers.add(fingerprint);
-        await this.#stateFiles.appendResponse({
-          type: "inquiry.answer",
-          inquiryId: pending.id,
-          taskId: pending.taskId,
-          value,
-          at: new Date().toISOString(),
-        });
-        await this.#stateFiles.restoreInquiry(pending);
-        this.#inquiryState.pending = undefined;
-        this.#answerCandidate = undefined;
-        await this.#stateFiles.writeStatus("running", `answer ${pending.id}`);
+      if (result !== "delivered" && result !== "duplicate") {
+        throw new Error(`inquiry answer was not delivered: ${result}`);
       }
-    } catch (error) {
-      process.stderr.write(`[${this.#options.agentId}] inquiry answer: ${errorText(error)}\n`);
+      this.#answers.add(pending.id);
+      await this.#stateFiles.appendResponse({
+        type: "inquiry.answer",
+        inquiryId: pending.id,
+        taskId: pending.taskId,
+        value,
+        at: new Date().toISOString(),
+      });
+      this.#inquiryState.pending = undefined;
+      await this.#stateFiles.writeStatus("running", `answer ${pending.id}`);
+    } finally {
+      this.#answering.delete(pending.id);
     }
   }
 }
 
 function parseAnswer(value: string): unknown {
   try {
-    const parsed = JSON.parse(value) as unknown;
-    if (typeof parsed === "object" && parsed !== null) return parsed;
+    return JSON.parse(value) as unknown;
   } catch {
     // Plain text is wrapped below.
   }
@@ -556,8 +541,4 @@ function assistantText(value: unknown): string | undefined {
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-function isMissing(error: unknown): boolean {
-  return error instanceof Error && "code" in error && error.code === "ENOENT";
 }

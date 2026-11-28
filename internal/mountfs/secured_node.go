@@ -15,43 +15,6 @@ type securedNode struct {
 	control   *controller
 }
 
-type inquiryNode struct {
-	*securedNode
-	agentDir string
-}
-
-func (n *inquiryNode) visible() bool {
-	return n.control.inquiryVisible(n.agentDir)
-}
-
-func (n *inquiryNode) Access(ctx context.Context, mask uint32) syscall.Errno {
-	if !n.visible() {
-		return syscall.ENOENT
-	}
-	return n.securedNode.Access(ctx, mask)
-}
-
-func (n *inquiryNode) Getattr(ctx context.Context, handle fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
-	if !n.visible() {
-		return syscall.ENOENT
-	}
-	return n.securedNode.Getattr(ctx, handle, out)
-}
-
-func (n *inquiryNode) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint32, syscall.Errno) {
-	if !n.visible() {
-		return nil, 0, syscall.ENOENT
-	}
-	return n.securedNode.Open(ctx, flags)
-}
-
-func (n *inquiryNode) Setattr(ctx context.Context, handle fs.FileHandle, input *fuse.SetAttrIn, out *fuse.AttrOut) syscall.Errno {
-	if !n.visible() {
-		return syscall.ENOENT
-	}
-	return n.securedNode.Setattr(ctx, handle, input, out)
-}
-
 func (n *securedNode) agentIdentityPath() string {
 	return n.agentPath
 }

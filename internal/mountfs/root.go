@@ -59,15 +59,15 @@ func newRoot(stateRoot string, agents fs.InodeEmbedder, control *controller) *ro
 		if childAgentPath, name, ok := directAgentChild(path); ok {
 			agentDir := agent.StoragePath(filepath.Join(stateRoot, "agents"), childAgentPath)
 			switch name {
-			case agent.SteerFileName:
-				return &steerNode{
+			case agent.InputFileName:
+				return &inputNode{
 					agentPath: childAgentPath,
 					agentDir:  agentDir,
-					kind:      "steer",
+					kind:      "input",
 					control:   control,
 				}
 			case agent.CancelFileName:
-				return &steerNode{
+				return &inputNode{
 					agentPath: childAgentPath,
 					agentDir:  agentDir,
 					kind:      "cancel",
@@ -88,12 +88,9 @@ func newRoot(stateRoot string, agents fs.InodeEmbedder, control *controller) *ro
 				}
 			case agent.InquiryFileName:
 				return &inquiryNode{
-					securedNode: &securedNode{
-						LoopbackNode: &fs.LoopbackNode{RootData: rootData},
-						agentPath:    childAgentPath,
-						control:      control,
-					},
-					agentDir: agentDir,
+					agentPath: childAgentPath,
+					agentDir:  agentDir,
+					control:   control,
 				}
 			case agent.TemplateFileName:
 				return &templateNode{
@@ -109,7 +106,7 @@ func newRoot(stateRoot string, agents fs.InodeEmbedder, control *controller) *ro
 					agentPath:    childAgentPath,
 					control:      control,
 				}
-			case agent.EmptyLowerDirName, agent.UpperDirName, agent.InquiriesDirName, agent.AnswersDirName:
+			case agent.EmptyLowerDirName, agent.UpperDirName, agent.InquiriesDirName:
 				return &securedNode{
 					LoopbackNode: &fs.LoopbackNode{RootData: rootData},
 					agentPath:    agentPathForRelative(path),
