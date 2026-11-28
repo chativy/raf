@@ -3,6 +3,7 @@ package overlay
 import (
 	"os"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"testing"
 
@@ -248,5 +249,43 @@ func TestOverlayRenameSwap(t *testing.T) {
 	}
 	if data, err := os.ReadFile(filepath.Join(upper, "destination")); err != nil || string(data) != "source" {
 		t.Fatalf("destination = %q, %v", data, err)
+	}
+}
+
+func TestConcurrentCopyUpIsIdempotent(t *testing.T) {
+	lower := t.TempDir()
+	upper := t.TempDir()
+	if err := os.Mkdir(filepath.Join(lower, "nested"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(lower, "nested", "shared.txt"), []byte("lower"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	layers, err := New(lower, upper)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const copies = 64
+	errs := make(chan error, copies)
+	var group sync.WaitGroup
+	for index := 0; index < copies; index++ {
+		group.Add(1)
+		go func(truncate bool) {
+			defer group.Done()
+			errs <- layers.CopyUp("nested/shared.txt", truncate)
+		}(index%2 == 0)
+	}
+	group.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if data, err := os.ReadFile(filepath.Join(lower, "nested", "shared.txt")); err != nil || string(data) != "lower" {
+		t.Fatalf("lower = %q, %v", data, err)
+	}
+	if _, err := os.Stat(filepath.Join(upper, "nested", "shared.txt")); err != nil {
+		t.Fatal(err)
 	}
 }

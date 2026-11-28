@@ -52,6 +52,9 @@ func (l Layers) CopyUp(relative string, truncate bool) error {
 		return os.Symlink(target, upperPath)
 	case truncate:
 		file, err := os.OpenFile(upperPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, info.Mode().Perm())
+		if errors.Is(err, os.ErrExist) {
+			return nil
+		}
 		if err != nil {
 			return err
 		}
@@ -156,6 +159,12 @@ func (l Layers) ensureUpperDirectory(relative string) error {
 			return err
 		}
 		if err := os.Mkdir(current, 0o755); err != nil {
+			if errors.Is(err, os.ErrExist) {
+				info, statErr := os.Lstat(current)
+				if statErr == nil && info.IsDir() {
+					continue
+				}
+			}
 			return err
 		}
 	}
