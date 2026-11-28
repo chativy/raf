@@ -124,8 +124,10 @@ Runtime paths belonging to RAF state and the mount point are
 automatically excluded from the merged agent view when they are below the
 template.
 
-The agent working directory is always the agent directory itself. Changes go to
-`agents/<agent-id>/upper`; the configured lower directory is never modified.
+The agent directory remains the overlay root. Tool calls run with
+`agents/<agent-id>/work` as cwd; `work` is created automatically and its changes
+go to `agents/<agent-id>/upper`. State commands still run with the agent root as
+cwd. The configured lower directory is never modified.
 
 ## config.json
 

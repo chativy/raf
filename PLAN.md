@@ -276,7 +276,8 @@ Control files remain outside the overlay and are hidden from the agent.
 
 Each agent is a Pi Durable conversation. The prompt creates the primary run.
 
-- Server tools execute in `ToolTask` with `cwd=agents/<id>`.
+- Server tools execute in `ToolTask` with `cwd=agents/<id>/work`; `work` is
+  created automatically.
 - Client tools park on typed signals.
 - Client results contain artifact IDs, not large binary values.
 - Server and client executor endpoints default to built-in implementations.

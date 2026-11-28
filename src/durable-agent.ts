@@ -1,5 +1,7 @@
 // One DurableAgent owns the Pi conversation and durable task scheduler for one filesystem agent.
 import { randomUUID } from "node:crypto";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Models } from "@earendil-works/pi-ai/models";
 import type { AssistantMessage, ToolCall } from "@earendil-works/pi-ai";
@@ -96,12 +98,14 @@ export class DurableAgent {
   }
 
   static async open(options: DurableAgentOptions): Promise<DurableAgent> {
-    const workDir = mountedAgentDir(options.mountRoot, options.agentId);
+    const agentDir = mountedAgentDir(options.mountRoot, options.agentId);
+    const workDir = join(agentDir, "work");
+    await mkdir(workDir, { recursive: true });
     const registry = createRegistry();
     const answer = Answer;
     const inquiryState: InquiryState = { pending: undefined };
     const stateFiles = new StateFiles(
-      mountedAgentDir(options.mountRoot, options.agentId),
+      agentDir,
       inquiryDataPath(options.stateRoot, options.agentId),
       options.identity,
       options.config,
@@ -147,7 +151,7 @@ export class DurableAgent {
         };
       },
     });
-    const skills = await discoverSkills(workDir, options.config.skills ?? "all");
+    const skills = await discoverSkills(agentDir, options.config.skills ?? "all");
     registry.install(CodingTools);
     registry.install(
       defineExtension({

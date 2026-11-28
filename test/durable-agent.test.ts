@@ -99,7 +99,7 @@ test("tool calls are recorded with arguments and output", { timeout: 15_000 }, a
   models.setProvider(faux.provider);
   faux.setResponses([
     fauxAssistantMessage(
-      [fauxToolCall("bash", { command: "printf tool-output" }, { id: "tool-1" })],
+      [fauxToolCall("bash", { command: "pwd" }, { id: "tool-1" })],
       { stopReason: "toolUse" },
     ),
     fauxAssistantMessage("Tool finished."),
@@ -115,6 +115,7 @@ test("tool calls are recorded with arguments and output", { timeout: 15_000 }, a
     models,
   });
   agent.startLiveUpdates();
+  const workDir = await realpath(join(agentDir, "work"));
   assert.equal(
     await agent.submit({
       id: "event-tool",
@@ -132,10 +133,10 @@ test("tool calls are recorded with arguments and output", { timeout: 15_000 }, a
 
   const history = await responseHistory(agentDir);
   const start = history.find((value) => value.type === "tool.start" && value.callId === "tool-1");
-  assert.deepEqual(start?.arguments, { command: "printf tool-output" });
+  assert.deepEqual(start?.arguments, { command: "pwd" });
   const end = history.find((value) => value.type === "tool.end" && value.callId === "tool-1");
   assert.equal(end?.status, "done");
-  assert.match(String(end?.output), /tool-output/);
+  assert.equal(String(end?.output).trim(), workDir);
 });
 
 test("an inquiry answer wakes the parked Durable tool", async () => {
