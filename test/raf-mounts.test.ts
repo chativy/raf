@@ -1,9 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtemp, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import test from "node:test";
-import { macFuseMountpoints, readRafMount } from "../scripts/raf-mounts.ts";
+import { macFuseMountpoints, stateRootForMount } from "../scripts/raf-mounts.ts";
 
 test("macFuseMountpoints extracts only macFUSE mountpoints", () => {
   const output = [
@@ -14,19 +11,9 @@ test("macFuseMountpoints extracts only macFUSE mountpoints", () => {
   assert.deepEqual(macFuseMountpoints(output), ["/mnt/a", "/mnt/b"]);
 });
 
-test("readRafMount reads the RAF marker", async () => {
-  const root = await mkdtemp(join(tmpdir(), "raf-marker-"));
-  await writeFile(
-    join(root, ".raf"),
-    `${JSON.stringify({
-      instance: "mount-a",
-      stateRoot: "/state/mount-a",
-      mountRoot: root,
-    })}\n`,
+test("stateRootForMount locates the sibling .rafstate instance", () => {
+  assert.equal(
+    stateRootForMount("/Users/quho/project/mount-a"),
+    "/Users/quho/project/.rafstate/mount-a",
   );
-  assert.deepEqual(await readRafMount(root), {
-    instance: "mount-a",
-    stateRoot: "/state/mount-a",
-    mountRoot: root,
-  });
 });

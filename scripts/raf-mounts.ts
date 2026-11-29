@@ -1,12 +1,5 @@
-// Discover RAF mounts by probing macFUSE mountpoints for the RAF marker.
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
-
-export type RafMount = {
-  readonly instance: string;
-  readonly stateRoot: string;
-  readonly mountRoot: string;
-};
+// Discover RAF mounts by checking for the sibling .rafstate directory.
+import { basename, dirname, join } from "node:path";
 
 export function macFuseMountpoints(mountOutput: string): string[] {
   const mounts: string[] = [];
@@ -20,24 +13,6 @@ export function macFuseMountpoints(mountOutput: string): string[] {
   return mounts;
 }
 
-export async function readRafMount(mountRoot: string): Promise<RafMount | undefined> {
-  try {
-    const value = JSON.parse(
-      await readFile(join(mountRoot, ".raf"), "utf8"),
-    ) as Partial<RafMount>;
-    if (
-      typeof value.instance !== "string" ||
-      typeof value.stateRoot !== "string" ||
-      typeof value.mountRoot !== "string"
-    ) {
-      return undefined;
-    }
-    return {
-      instance: value.instance,
-      stateRoot: value.stateRoot,
-      mountRoot: value.mountRoot,
-    };
-  } catch {
-    return undefined;
-  }
+export function stateRootForMount(mountRoot: string): string {
+  return join(dirname(mountRoot), ".rafstate", basename(mountRoot));
 }

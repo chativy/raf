@@ -55,7 +55,6 @@ Runtime locations:
 | `.rafstate/<mount-name>/.raf/rafd` | Built mount-controller binary for the instance. |
 | `.rafstate/<mount-name>/.raf/daemon.json` | Daemon PID, mount path, start time, and log path. |
 | `.rafstate/<mount-name>/.raf/daemon.log` | Detached mount-controller and bridge log. |
-| `<mount-root>/.raf` | Read-only RAF mount marker containing state and mount paths. |
 | `.rafstate/<mount-name>/agents/.../inquiries/current.json` | Backing data for the read-only `inquiry` view. |
 
 ## Requirements
@@ -85,10 +84,9 @@ Multiple independent mounts can run in separate terminals:
 ./raf mount --mount-root ./mount-b
 ```
 
-Their state roots are `.rafstate/mount-a/` and `.rafstate/mount-b/`. Use
-`--state-base <directory>` to change the parent directory containing all
-instances. A mount basename may not collide with another canonical mount path;
-the binding is stored in `.raf/mount.json`.
+Their state roots are the sibling paths `.rafstate/mount-a/` and
+`.rafstate/mount-b/`. A mount basename may not collide with another canonical
+mount path; the binding is stored in each instance's `.raf/mount.json`.
 Templates are not managed under the state base; `.template` may point to any
 user-managed directory.
 
@@ -102,11 +100,11 @@ Mount control commands:
 
 Run `npm link` once to expose the command as `raf` instead of `./raf`.
 
-`raf list` reads the system mount table, probes every macFUSE mountpoint for its
-`.raf` marker, and prints each RAF instance's mount, daemon, and bridge state.
-This discovers RAF mounts across different state bases without a separate
-registry. `raf unmount` terminates the detached daemon process group, waits for
-cleanup, and removes the instance daemon metadata.
+`raf list` reads the system mount table and, for each macFUSE mountpoint,
+checks the sibling `.rafstate/<mount-name>/` directory. Matching instances are
+printed with their daemon and bridge state. This discovers RAF mounts without a
+separate registry or marker file. `raf unmount` terminates the detached daemon
+process group, waits for cleanup, and removes the instance daemon metadata.
 
 Using the system unmount command is also safe:
 

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { parseArgs } from "node:util";
 import { cleanupMountpoint, prepareMountpoint } from "./mount-lifecycle.ts";
-import { macFuseMountpoints, readRafMount } from "./raf-mounts.ts";
+import { macFuseMountpoints, stateRootForMount } from "./raf-mounts.ts";
 import {
   daemonMetadataPath,
   mountInstanceName,
@@ -22,7 +22,6 @@ if (process.geteuid?.() === 0) {
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
-    "state-base": { type: "string", default: "./.rafstate" },
     "mount-root": { type: "string", default: "./mount" },
     exec: { type: "string" },
     "poll-ms": { type: "string", default: "200" },
@@ -30,7 +29,6 @@ const { values, positionals } = parseArgs({
 });
 const command = positionals[0];
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const stateBase = resolve(values["state-base"]);
 const mountRoot = resolve(values["mount-root"]);
 
 switch (command) {
@@ -52,8 +50,9 @@ switch (command) {
 }
 
 async function mount(): Promise<void> {
-  await mkdir(stateBase, { recursive: true });
   const preparedMount = await prepareMountpoint(mountRoot);
+  const stateBase = join(dirname(preparedMount), ".rafstate");
+  await mkdir(stateBase, { recursive: true });
   const stateRoot = await prepareMountInstanceState(await realpath(stateBase), preparedMount);
   const rafdPath = join(stateRoot, ".raf", "rafd");
   const logPath = join(stateRoot, ".raf", "daemon.log");
@@ -102,19 +101,11 @@ async function mount(): Promise<void> {
 
 async function unmount(): Promise<void> {
   const canonical = await canonicalPath(mountRoot);
-  const mounted = await readRafMount(canonical);
-  let stateRoot: string;
-  if (mounted !== undefined) {
-    stateRoot = mounted.stateRoot;
-  } else {
-    const base = await realpath(stateBase).catch(() => undefined);
-    if (base === undefined) throw new Error(`state base does not exist: ${stateBase}`);
-    stateRoot = join(base, mountInstanceName(canonical));
-  }
+  const stateRoot = stateRootForMount(canonical);
   const metadata = await readDaemonMetadata(stateRoot);
   if (metadata === undefined) {
     const mountMetadata = await readMountMetadata(stateRoot);
-    const knownMountRoot = mountMetadata?.mountRoot ?? mounted?.mountRoot;
+    const knownMountRoot = mountMetadata?.mountRoot;
     if (knownMountRoot === undefined) throw new Error(`unknown RAF instance for ${mountRoot}`);
     await cleanupMountpoint(knownMountRoot);
     await stopBridgeFromLock(join(stateRoot, ".raf", "bridge.lock"));
@@ -139,16 +130,21 @@ async function unmount(): Promise<void> {
 async function list(): Promise<void> {
   const mountOutput = (await promisify(execFile)("/sbin/mount")).stdout;
   const rows: string[] = ["NAME\tSTATUS\tMOUNT\tDAEMON\tBRIDGE"];
-  const mounts = (
-    await Promise.all(macFuseMountpoints(mountOutput).map((path) => readRafMount(path)))
-  ).filter((mount) => mount !== undefined);
-  for (const entry of mounts.sort((left, right) => left.instance.localeCompare(right.instance))) {
+  const mounts: Array<{ readonly stateRoot: string; readonly mountRoot: string }> = [];
+  for (const mountRoot of macFuseMountpoints(mountOutput)) {
+    const stateRoot = stateRootForMount(mountRoot);
+    const metadata = await readMountMetadata(stateRoot);
+    if (metadata !== undefined && metadata.mountRoot === mountRoot) {
+      mounts.push({ stateRoot, mountRoot });
+    }
+  }
+  for (const entry of mounts.sort((left, right) => left.mountRoot.localeCompare(right.mountRoot))) {
     const stateRoot = entry.stateRoot;
     const daemon = await readDaemonMetadata(stateRoot);
     const daemonState = daemon !== undefined && processExists(daemon.pid) ? `alive:${daemon.pid}` : "stopped";
     const bridgePID = await readPID(join(stateRoot, ".raf", "bridge.lock"));
     const bridgeState = bridgePID !== undefined && processExists(bridgePID) ? `alive:${bridgePID}` : "stopped";
-    rows.push(`${entry.instance}\tmounted\t${entry.mountRoot}\t${daemonState}\t${bridgeState}`);
+    rows.push(`${mountInstanceName(entry.mountRoot)}\tmounted\t${entry.mountRoot}\t${daemonState}\t${bridgeState}`);
   }
   process.stdout.write(`${rows.join("\n")}\n`);
 }
@@ -157,7 +153,6 @@ function printHelp(): void {
   process.stdout.write(
     "Usage: raf <mount|unmount|list> [options]\n\n" +
       "Options:\n" +
-      "  --state-base <dir>  Parent state directory (default ./.rafstate)\n" +
       "  --mount-root <dir>  Mount root (default ./mount)\n" +
       "  --poll-ms <ms>      Bridge journal poll interval (default 200)\n" +
       "  --exec <path>       Worker helper executable\n",
