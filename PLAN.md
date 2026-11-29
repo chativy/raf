@@ -148,6 +148,10 @@ After a status transition, the command configured under `stateCommands[target]`
 runs with the agent directory as cwd. It receives the standard state arguments
 and matching `RAF_*` environment variables.
 
+Worker-bound configuration (`model`, `tools`, and `skills`) is fixed when the
+worker starts. `stateCommands` is re-read from the logical config on every
+status transition, so hook changes apply from the next transition.
+
 The cached overlay records the `.template` bootstrap and effective config
 source metadata. A write or atomic rename is detected on the next namespace
 access, which rebuilds the layers once; ordinary file operations reuse the

@@ -18,14 +18,14 @@ export class StateFiles {
   readonly #agentDir: string;
   readonly #inquiryPath: string;
   readonly #identity: AgentIdentity;
-  readonly #config: AgentConfig | undefined;
+  readonly #workerConfig: AgentConfig | undefined;
   #queue: Promise<unknown> = Promise.resolve();
 
   constructor(agentDir: string, inquiryPath: string, identity: AgentIdentity, config?: AgentConfig) {
     this.#agentDir = agentDir;
     this.#inquiryPath = inquiryPath;
     this.#identity = identity;
-    this.#config = config;
+    this.#workerConfig = config;
   }
 
   appendResponse(value: unknown): Promise<void> {
@@ -53,10 +53,15 @@ export class StateFiles {
       };
       await replaceFile(join(this.#agentDir, "status.json"), `${JSON.stringify(value, null, 2)}\n`);
       if (previous !== status) {
+        const config = await readCurrentConfig(
+          join(this.#agentDir, "config.json"),
+          this.#workerConfig,
+          this.#identity.path,
+        );
         await runStateCommand({
           agentId: this.#identity.path,
           agentDir: this.#agentDir,
-          config: this.#config,
+          config,
           previous,
           status,
           reason,
@@ -139,6 +144,26 @@ export class StateFiles {
 
 function isMissing(error: unknown): boolean {
   return error instanceof Error && "code" in error && error.code === "ENOENT";
+}
+
+async function readCurrentConfig(
+  path: string,
+  fallback: AgentConfig | undefined,
+  agentId: string,
+): Promise<AgentConfig | undefined> {
+  try {
+    return JSON.parse(await readFile(path, "utf8")) as AgentConfig;
+  } catch (error) {
+    if (isMissing(error)) return fallback;
+    process.stderr.write(
+      `[state ${agentId}] unable to read current config for hook: ${errorText(error)}\n`,
+    );
+    return fallback;
+  }
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 async function readStatus(path: string): Promise<AgentStatus | undefined> {

@@ -249,6 +249,12 @@ setup, queued, running, waiting, done, failed, canceled
 Each value is an argv array. The first item is the executable and the remaining
 items are fixed arguments. No shell parsing is performed.
 
+`stateCommands` is reloaded from the current logical `config.json` for every
+status transition. Hook edits therefore apply from the next transition without
+restarting the worker. Worker-bound settings such as `model`, `tools`, and
+`skills` remain pinned to the worker generation; changing them requires a new
+worker or bridge restart.
+
 Status transitions can run commands configured in `stateCommands`. Commands
 run with the agent directory as cwd and receive `--agent`, `--state`,
 `--previous-state`, `--reason`, and `--agent-dir`, plus equivalent
