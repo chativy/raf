@@ -1,5 +1,5 @@
 // Agent output files are replaced atomically or appended one complete record at a time.
-import { appendFile, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { AgentConfig, AgentIdentity } from "./protocol.ts";
 import { runStateCommand } from "./state-commands.ts";
@@ -73,16 +73,6 @@ export class StateFiles {
   writeDone(value: unknown): Promise<void> {
     return this.#serialize(async () => {
       await replaceFile(join(this.#agentDir, "done"), `${JSON.stringify(value, null, 2)}\n`);
-    });
-  }
-
-  removeDone(): Promise<void> {
-    return this.#serialize(async () => {
-      try {
-        await unlink(join(this.#agentDir, "done"));
-      } catch (error) {
-        if (!isMissing(error)) throw error;
-      }
     });
   }
 

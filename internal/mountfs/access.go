@@ -104,6 +104,11 @@ func (c *controller) cancelVisible(agentDir string) bool {
 	return record.Status == status.Queued || record.Status == status.Running || record.Status == status.Waiting
 }
 
+func (c *controller) doneVisible(agentDir string) bool {
+	record, err := status.Read(agentDir)
+	return err == nil && record.Status == status.Done
+}
+
 func withoutOwnerChanges(input *fuse.SetAttrIn) *fuse.SetAttrIn {
 	copy := *input
 	copy.Valid &^= fuse.FATTR_UID | fuse.FATTR_GID

@@ -464,8 +464,22 @@ func (n *agentNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut)
 			path:      filepath.Join(n.agentDir, name),
 			control:   n.control,
 		}, stableAttr(info)), 0
-	case agent.StatusFileName, agent.DoneFileName,
-		agent.ResponseFileName, agent.FinalResponseFileName:
+	case agent.DoneFileName:
+		if !n.control.doneVisible(n.agentDir) {
+			return nil, syscall.ENOENT
+		}
+		if !authorized {
+			return nil, accessDenied()
+		}
+		if err := n.ensureControlFiles(); err != nil {
+			return nil, fs.ToErrno(err)
+		}
+		child, errno := n.LoopbackNode.Lookup(ctx, name, out)
+		if errno == 0 {
+			applyOwner(&out.Attr, n.control.owner(n.agentPath))
+		}
+		return child, errno
+	case agent.StatusFileName, agent.ResponseFileName, agent.FinalResponseFileName:
 		if !authorized {
 			return nil, accessDenied()
 		}
@@ -592,6 +606,9 @@ func (n *agentNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
 			continue
 		}
 		if name == agent.CancelFileName && !n.control.cancelVisible(n.agentDir) {
+			continue
+		}
+		if name == agent.DoneFileName && !n.control.doneVisible(n.agentDir) {
 			continue
 		}
 		if info, err := os.Lstat(filepath.Join(n.agentDir, name)); err == nil {
@@ -844,7 +861,13 @@ func (n *agentNode) Rename(ctx context.Context, name string, newParent fs.InodeE
 		newParentPath = destination.relativePath()
 	}
 	if isReservedAgentName(newName) {
-		if newParentPath != "." || flags != 0 || !isWritableControlName(newName) {
+		if newParentPath != "." || flags != 0 {
+			return accessDenied()
+		}
+		if isOutputControlReplacement(name, newName) {
+			return n.LoopbackNode.Rename(ctx, name, newParent, newName, flags)
+		}
+		if !isWritableControlName(newName) {
 			return accessDenied()
 		}
 		if newName == agent.CancelFileName || newName == agent.InputFileName {
@@ -931,6 +954,15 @@ func isWritableControlName(name string) bool {
 	switch name {
 	case agent.ConfigFileName, agent.TemplateFileName, agent.PromptFileName, agent.CancelFileName:
 		return true
+	default:
+		return false
+	}
+}
+
+func isOutputControlReplacement(source, destination string) bool {
+	switch destination {
+	case agent.StatusFileName, agent.DoneFileName, agent.FinalResponseFileName:
+		return strings.HasPrefix(source, destination+".") && strings.HasSuffix(source, ".tmp")
 	default:
 		return false
 	}

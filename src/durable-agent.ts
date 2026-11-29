@@ -375,21 +375,20 @@ export class DurableAgent {
 
   async submit(event: JournalEvent): Promise<"done" | "failed"> {
     this.#active += 1;
-    await this.#stateFiles.removeDone();
-    await this.#stateFiles.writeStatus("running", `${event.kind} ${event.id}`);
-    if (event.kind === "prompt" && this.#active === 1) {
-      this.#responseText = "";
-      await this.#stateFiles.writeResponse("");
-    }
-    await this.#stateFiles.appendResponse({
-      type: "start",
-      eventId: event.id,
-      kind: event.kind,
-      text: event.text ?? "",
-      submissionId: undefined,
-      at: new Date().toISOString(),
-    });
     try {
+      await this.#stateFiles.writeStatus("running", `${event.kind} ${event.id}`);
+      if (event.kind === "prompt" && this.#active === 1) {
+        this.#responseText = "";
+        await this.#stateFiles.writeResponse("");
+      }
+      await this.#stateFiles.appendResponse({
+        type: "start",
+        eventId: event.id,
+        kind: event.kind,
+        text: event.text ?? "",
+        submissionId: undefined,
+        at: new Date().toISOString(),
+      });
       const submission = await this.#root.submit(
         {
           type: "input",

@@ -556,6 +556,122 @@ func TestResponseControlCannotBeRenamedOrOverwritten(t *testing.T) {
 	}
 }
 
+func TestOutputControlReplacementRequiresMatchingTemporaryName(t *testing.T) {
+	for _, destination := range []string{
+		agent.StatusFileName,
+		agent.DoneFileName,
+		agent.FinalResponseFileName,
+	} {
+		if !isOutputControlReplacement(destination+".123.tmp", destination) {
+			t.Fatalf("matching replacement for %s was rejected", destination)
+		}
+	}
+	if isOutputControlReplacement("status-copy.json.123.tmp", agent.StatusFileName) {
+		t.Fatal("unrelated temporary name was accepted")
+	}
+	if isOutputControlReplacement("response.md.123.tmp", agent.ResponseFileName) {
+		t.Fatal("temporary name for another control was accepted")
+	}
+	if isOutputControlReplacement("response.jsonl.123.tmp", agent.ResponseFileName) {
+		t.Fatal("append-only response history was accepted as a replacement")
+	}
+}
+
+func TestAgentAcceptsAtomicOutputControlReplacement(t *testing.T) {
+	root := t.TempDir()
+	agentsRoot := filepath.Join(root, "agents")
+	agentPath := "agent-1"
+	agentDir := filepath.Join(agentsRoot, agentPath)
+	for _, directory := range []string{agentDir, filepath.Join(agentDir, agent.SubagentsDirName)} {
+		if err := os.MkdirAll(directory, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	identities, err := identity.Open(root, 501)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := identities.Ensure(agentPath, 501); err != nil {
+		t.Fatal(err)
+	}
+	control := &controller{
+		identities: identities,
+		adminUID:   501,
+		agentsRoot: agentsRoot,
+	}
+	loopback, err := fs.NewLoopbackRoot(agentsRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fileSystem := fs.NewNodeFS(newRoot(root, loopback, control), &fs.Options{})
+	ctx := context.Background()
+	var agentsEntry fuse.EntryOut
+	if errno := fileSystem.Lookup(ctx, &fuse.InHeader{NodeId: 1}, agent.SubagentsDirName, &agentsEntry); errno != 0 {
+		t.Fatal(errno)
+	}
+	var agentEntry fuse.EntryOut
+	if errno := fileSystem.Lookup(ctx, &fuse.InHeader{NodeId: agentsEntry.NodeId}, agentPath, &agentEntry); errno != 0 {
+		t.Fatal(errno)
+	}
+
+	for _, destination := range []string{
+		agent.StatusFileName,
+		agent.DoneFileName,
+		agent.FinalResponseFileName,
+	} {
+		source := destination + ".123.tmp"
+		content := "replacement for " + destination
+		var createOut fuse.CreateOut
+		if errno := fileSystem.Create(ctx, &fuse.CreateIn{
+			InHeader: fuse.InHeader{NodeId: agentEntry.NodeId},
+			Flags:    uint32(os.O_WRONLY | os.O_CREATE | os.O_TRUNC),
+			Mode:     0o600,
+		}, source, &createOut); errno != 0 {
+			t.Fatal(errno)
+		}
+		if written, errno := fileSystem.Write(ctx, &fuse.WriteIn{
+			InHeader: fuse.InHeader{NodeId: createOut.NodeId},
+			Fh:       createOut.Fh,
+		}, []byte(content)); errno != 0 || written != uint32(len(content)) {
+			t.Fatalf("write %s = %d, %v", source, written, errno)
+		}
+		fileSystem.Release(ctx, &fuse.ReleaseIn{
+			InHeader: fuse.InHeader{NodeId: createOut.NodeId},
+			Fh:       createOut.Fh,
+		})
+		if errno := fileSystem.Rename(ctx, &fuse.RenameIn{
+			InHeader: fuse.InHeader{NodeId: agentEntry.NodeId},
+			Newdir:   agentEntry.NodeId,
+		}, source, destination); errno != 0 {
+			t.Fatalf("rename %s to %s: %v", source, destination, errno)
+		}
+		data, err := os.ReadFile(filepath.Join(agentDir, destination))
+		if err != nil || string(data) != content {
+			t.Fatalf("%s = %q, %v", destination, data, err)
+		}
+	}
+}
+
+func TestDoneVisibleOnlyAfterCompletion(t *testing.T) {
+	agentDir := t.TempDir()
+	control := &controller{}
+	if err := os.WriteFile(filepath.Join(agentDir, agent.DoneFileName), []byte("stale"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := status.Write(agentDir, status.Running, "input event"); err != nil {
+		t.Fatal(err)
+	}
+	if control.doneVisible(agentDir) {
+		t.Fatal("done is visible while running")
+	}
+	if err := status.Write(agentDir, status.Done, "finished"); err != nil {
+		t.Fatal(err)
+	}
+	if !control.doneVisible(agentDir) {
+		t.Fatal("done is hidden after completion")
+	}
+}
+
 func TestInvalidTemplateStillListsRecoveryControls(t *testing.T) {
 	root := t.TempDir()
 	agentDir := filepath.Join(root, "agents", "agent-1")
