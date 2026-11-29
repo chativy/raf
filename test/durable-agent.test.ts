@@ -139,6 +139,85 @@ test("tool calls are recorded with arguments and output", { timeout: 15_000 }, a
   assert.equal(String(end?.output).trim(), workDir);
 });
 
+test("follow-up input normalizes text and preserves JSON", async () => {
+  const root = await mkdtemp(join(tmpdir(), "raf-input-values-"));
+  const stateRoot = join(root, "state");
+  const mountRoot = join(root, "mount");
+  const agentId = "agent-1";
+  const agentDir = join(mountRoot, "agents", agentId);
+  await mkdir(agentDir, { recursive: true });
+  await mkdir(sessionDir(stateRoot, agentId), { recursive: true });
+
+  const seen: string[] = [];
+  const faux = fauxProvider();
+  const models = createModels();
+  models.setProvider(faux.provider);
+  faux.setResponses([
+    fauxAssistantMessage("First."),
+    (context) => {
+      seen.push(lastUserContent(context.messages));
+      return fauxAssistantMessage("Second.");
+    },
+    (context) => {
+      seen.push(lastUserContent(context.messages));
+      return fauxAssistantMessage("Third.");
+    },
+  ]);
+  const agent = await DurableAgent.open({
+    stateRoot,
+    mountRoot,
+    agentId,
+    identity: { path: agentId, uid: 45000, gid: 45000, creatorUid: 501 },
+    config: {
+      model: { provider: "faux", modelId: "faux-1" },
+    },
+    models,
+  });
+
+  assert.equal(
+    await agent.submit({
+      id: "prompt-1",
+      kind: "prompt",
+      agentId,
+      creatorUid: 501,
+      principalUid: 45000,
+      principalGid: 45000,
+      text: "Start",
+      createdAt: new Date().toISOString(),
+    }),
+    "done",
+  );
+  assert.equal(
+    await agent.submit({
+      id: "input-text",
+      kind: "input",
+      agentId,
+      creatorUid: 501,
+      principalUid: 45000,
+      principalGid: 45000,
+      text: "continue with b",
+      createdAt: new Date().toISOString(),
+    }),
+    "done",
+  );
+  assert.equal(
+    await agent.submit({
+      id: "input-json",
+      kind: "input",
+      agentId,
+      creatorUid: 501,
+      principalUid: 45000,
+      principalGid: 45000,
+      text: '{"selected":"b"}',
+      createdAt: new Date().toISOString(),
+    }),
+    "done",
+  );
+  await agent.close();
+
+  assert.deepEqual(seen, ['{"text":"continue with b"}', '{"selected":"b"}']);
+});
+
 test("an inquiry answer wakes the parked Durable tool", async () => {
   const root = await mkdtemp(join(tmpdir(), "raf-inquiry-"));
   const stateRoot = join(root, "state");
@@ -305,4 +384,12 @@ async function responseHistory(agentDir: string): Promise<Record<string, unknown
     .split("\n")
     .filter((line) => line !== "")
     .map((line) => JSON.parse(line) as Record<string, unknown>);
+}
+
+function lastUserContent(messages: readonly { readonly role: string; readonly content: unknown }[]): string {
+  const message = messages.findLast((value) => value.role === "user");
+  if (message === undefined || typeof message.content !== "string") {
+    throw new Error("user message content is not text");
+  }
+  return message.content;
 }

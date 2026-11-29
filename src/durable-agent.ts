@@ -27,6 +27,7 @@ import { openNodeJsonlStorage } from "@earendil-works/pi-durable/storage/jsonl/n
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { obj, str, unknown } from "@earendil-works/pi-schema";
 import type { AgentConfig, AgentIdentity, JournalEvent } from "./protocol.ts";
+import { parseInputValue, serializeInputValue } from "./input-value.ts";
 import { inquiryDataPath, sessionDir, mountedAgentDir } from "./paths.ts";
 import { resolveModelConfig } from "./models.ts";
 import { discoverSkills, skillPrompt } from "./skills.ts";
@@ -390,7 +391,13 @@ export class DurableAgent {
     });
     try {
       const submission = await this.#root.submit(
-        { type: "input", content: event.text ?? "", requestId: event.id },
+        {
+          type: "input",
+          content: event.kind === "input"
+            ? serializeInputValue(event.text ?? "")
+            : event.text ?? "",
+          requestId: event.id,
+        },
         context,
       );
       const settled = await submission.wait(context);
@@ -478,7 +485,7 @@ export class DurableAgent {
     }
     this.#answering.add(pending.id);
     try {
-      const value = parseAnswer(event.text ?? "");
+      const value = parseInputValue(event.text ?? "");
       const result = await this.#harness.signal(
         pending.taskId as TaskId,
         Answer as SignalToken<unknown>,
@@ -503,15 +510,6 @@ export class DurableAgent {
       this.#answering.delete(pending.id);
     }
   }
-}
-
-function parseAnswer(value: string): unknown {
-  try {
-    return JSON.parse(value) as unknown;
-  } catch {
-    // Plain text is wrapped below.
-  }
-  return { text: value };
 }
 
 function answerText(value: unknown): string {
