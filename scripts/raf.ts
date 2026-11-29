@@ -1,11 +1,12 @@
 // Public RAF mount controller CLI.
 import { execFile, spawn } from "node:child_process";
-import { mkdir, open, readFile, readdir, realpath, unlink } from "node:fs/promises";
+import { mkdir, open, readFile, realpath, unlink } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { parseArgs } from "node:util";
 import { cleanupMountpoint, prepareMountpoint } from "./mount-lifecycle.ts";
+import { macFuseMountpoints, readRafMount } from "./raf-mounts.ts";
 import {
   daemonMetadataPath,
   mountInstanceName,
@@ -100,19 +101,26 @@ async function mount(): Promise<void> {
 }
 
 async function unmount(): Promise<void> {
-  const base = await realpath(stateBase).catch(() => undefined);
-  if (base === undefined) throw new Error(`state base does not exist: ${stateBase}`);
-  const instance = mountInstanceName(await canonicalPath(mountRoot));
-  const stateRoot = join(base, instance);
+  const canonical = await canonicalPath(mountRoot);
+  const mounted = await readRafMount(canonical);
+  let stateRoot: string;
+  if (mounted !== undefined) {
+    stateRoot = mounted.stateRoot;
+  } else {
+    const base = await realpath(stateBase).catch(() => undefined);
+    if (base === undefined) throw new Error(`state base does not exist: ${stateBase}`);
+    stateRoot = join(base, mountInstanceName(canonical));
+  }
   const metadata = await readDaemonMetadata(stateRoot);
   if (metadata === undefined) {
     const mountMetadata = await readMountMetadata(stateRoot);
-    if (mountMetadata === undefined) throw new Error(`unknown RAF instance for ${mountRoot}`);
-    await cleanupMountpoint(mountMetadata.mountRoot);
+    const knownMountRoot = mountMetadata?.mountRoot ?? mounted?.mountRoot;
+    if (knownMountRoot === undefined) throw new Error(`unknown RAF instance for ${mountRoot}`);
+    await cleanupMountpoint(knownMountRoot);
     await stopBridgeFromLock(join(stateRoot, ".raf", "bridge.lock"));
     await unlink(join(stateRoot, ".raf", "bridge.lock")).catch(() => {});
     await unlink(daemonMetadataPath(stateRoot)).catch(() => {});
-    process.stdout.write(`unmounted ${mountMetadata.mountRoot}\n`);
+    process.stdout.write(`unmounted ${knownMountRoot}\n`);
     return;
   }
 
@@ -129,27 +137,18 @@ async function unmount(): Promise<void> {
 }
 
 async function list(): Promise<void> {
-  const base = await realpath(stateBase).catch(() => undefined);
-  if (base === undefined) {
-    process.stdout.write("NAME\tMOUNT\tDAEMON\tBRIDGE\n");
-    return;
-  }
   const mountOutput = (await promisify(execFile)("/sbin/mount")).stdout;
   const rows: string[] = ["NAME\tSTATUS\tMOUNT\tDAEMON\tBRIDGE"];
-  const entries = await readdir(base, { withFileTypes: true });
-  for (const entry of entries) {
-    if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
-    const stateRoot = join(base, entry.name);
-    const mountMetadata = await readMountMetadata(stateRoot);
-    if (mountMetadata === undefined) continue;
+  const mounts = (
+    await Promise.all(macFuseMountpoints(mountOutput).map((path) => readRafMount(path)))
+  ).filter((mount) => mount !== undefined);
+  for (const entry of mounts.sort((left, right) => left.instance.localeCompare(right.instance))) {
+    const stateRoot = entry.stateRoot;
     const daemon = await readDaemonMetadata(stateRoot);
     const daemonState = daemon !== undefined && processExists(daemon.pid) ? `alive:${daemon.pid}` : "stopped";
     const bridgePID = await readPID(join(stateRoot, ".raf", "bridge.lock"));
     const bridgeState = bridgePID !== undefined && processExists(bridgePID) ? `alive:${bridgePID}` : "stopped";
-    const mounted = mountOutput.split("\n").some((line) => line.includes(` on ${mountMetadata.mountRoot} (`));
-    rows.push(
-      `${entry.name}\t${mounted ? "mounted" : "unmounted"}\t${mountMetadata.mountRoot}\t${daemonState}\t${bridgeState}`,
-    );
+    rows.push(`${entry.instance}\tmounted\t${entry.mountRoot}\t${daemonState}\t${bridgeState}`);
   }
   process.stdout.write(`${rows.join("\n")}\n`);
 }

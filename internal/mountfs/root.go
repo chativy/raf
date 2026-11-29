@@ -3,12 +3,14 @@ package mountfs
 
 import (
 	"context"
+	"encoding/json"
 	"path/filepath"
 	"strings"
 	"syscall"
 
 	"github.com/chativy/raf/internal/agent"
 	"github.com/hanwen/go-fuse/v3/fs"
+	"github.com/hanwen/go-fuse/v3/fuse"
 )
 
 type rootNode struct {
@@ -16,6 +18,7 @@ type rootNode struct {
 	agentsOps  fs.InodeEmbedder
 	agentsRoot *fs.Inode
 	control    *controller
+	stateRoot  string
 }
 
 func (n *rootNode) OnAdd(ctx context.Context) {
@@ -26,11 +29,31 @@ func (n *rootNode) OnAdd(ctx context.Context) {
 	statusNode := &statusViewNode{control: n.control}
 	statusInode := n.NewPersistentInode(ctx, statusNode, fs.StableAttr{Mode: syscall.S_IFDIR})
 	n.AddChild("by-status", statusInode, true)
+
+	marker, err := json.Marshal(struct {
+		Instance  string `json:"instance"`
+		StateRoot string `json:"stateRoot"`
+		MountRoot string `json:"mountRoot"`
+	}{
+		Instance:  filepath.Base(n.stateRoot),
+		StateRoot: n.stateRoot,
+		MountRoot: n.control.mountRoot,
+	})
+	if err == nil {
+		marker = append(marker, '\n')
+		markerNode := &fs.MemRegularFile{
+			Data: marker,
+			Attr: fuse.Attr{Mode: 0o100444},
+		}
+		markerInode := n.NewPersistentInode(ctx, markerNode, fs.StableAttr{Mode: syscall.S_IFREG})
+		n.AddChild(".raf", markerInode, true)
+	}
 }
 
 func newRoot(stateRoot string, agents fs.InodeEmbedder, control *controller) *rootNode {
 	root := &rootNode{
-		control: control,
+		control:   control,
+		stateRoot: stateRoot,
 	}
 	agentsNode := &agentsRootNode{
 		LoopbackNode: agents.(*fs.LoopbackNode),

@@ -17,11 +17,11 @@ checks it before event dispatch and every five seconds, and restarts it when
 needed. Preflight distinguishes active, absent, and stale mountpoints; stale
 FSKit mounts are force-unmounted before recreation. `raf unmount` terminates the
 daemon group and force-unmounts any remaining mount. `raf list` reports daemon,
-bridge, and mount state.
+bridge, and mount state by scanning macFUSE mountpoints and reading each root's
+`.raf` marker, so discovery spans different state bases without a registry.
 
 An external `umount` also stops the bridge and daemon through mount-loss
-detection. Daemon metadata and the bridge lock are removed; the mount instance
-metadata remains so `raf list` can report the stopped instance.
+detection. Daemon metadata and the bridge lock are removed.
 
 ## Agent Layout
 

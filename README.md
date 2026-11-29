@@ -55,6 +55,7 @@ Runtime locations:
 | `.rafstate/<mount-name>/.raf/rafd` | Built mount-controller binary for the instance. |
 | `.rafstate/<mount-name>/.raf/daemon.json` | Daemon PID, mount path, start time, and log path. |
 | `.rafstate/<mount-name>/.raf/daemon.log` | Detached mount-controller and bridge log. |
+| `<mount-root>/.raf` | Read-only RAF mount marker containing state and mount paths. |
 | `.rafstate/<mount-name>/agents/.../inquiries/current.json` | Backing data for the read-only `inquiry` view. |
 
 ## Requirements
@@ -101,9 +102,11 @@ Mount control commands:
 
 Run `npm link` once to expose the command as `raf` instead of `./raf`.
 
-`raf list` prints each instance's mount, daemon, and bridge state. `raf unmount`
-terminates the detached daemon process group, waits for cleanup, and removes the
-instance daemon metadata.
+`raf list` reads the system mount table, probes every macFUSE mountpoint for its
+`.raf` marker, and prints each RAF instance's mount, daemon, and bridge state.
+This discovers RAF mounts across different state bases without a separate
+registry. `raf unmount` terminates the detached daemon process group, waits for
+cleanup, and removes the instance daemon metadata.
 
 Using the system unmount command is also safe:
 
@@ -112,8 +115,8 @@ umount /path/to/mount
 ```
 
 The mount controller detects the disappeared mount, stops the bridge, removes
-the bridge lock and daemon metadata, and exits. `raf list` then reports the
-instance as `unmounted/stopped`. `raf unmount` remains idempotent for this state.
+the bridge lock and daemon metadata, and exits. `raf unmount` remains idempotent
+for a stopped instance.
 
 Before mounting, the launcher refuses an active mount and force-unmounts a stale
 inaccessible FSKit mount. `rafd` owns the bridge lifecycle: it checks the bridge
