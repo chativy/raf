@@ -24,7 +24,18 @@ if (process.geteuid?.() === 0) {
 const { values, positionals } = parseCLI();
 const command = positionals[0];
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const mountRoot = resolve(values["mount-root"]);
+const acceptsMountpoint = command === "mount" || command === "unmount";
+const allowedPositionals = acceptsMountpoint ? 2 : 1;
+if (positionals.length > allowedPositionals) {
+  reportError(new Error(`unexpected arguments: ${positionals.slice(allowedPositionals).join(" ")}`));
+  process.exit(1);
+}
+const positionalMountRoot = acceptsMountpoint ? positionals[1] : undefined;
+if (positionalMountRoot !== undefined && values["mount-root"] !== undefined) {
+  reportError(new Error("specify the mountpoint either positionally or with --mount-root, not both"));
+  process.exit(1);
+}
+const mountRoot = resolve(positionalMountRoot ?? values["mount-root"] ?? "./mount");
 
 try {
   switch (command) {
@@ -154,9 +165,13 @@ async function list(): Promise<void> {
 
 function printHelp(): void {
   process.stdout.write(
-    "Usage: raf <mount|unmount|list|tui> [options]\n\n" +
+    "Usage:\n" +
+      "  raf mount [mountpoint]\n" +
+      "  raf unmount [mountpoint]\n" +
+      "  raf list\n" +
+      "  raf tui [--agent-dir <dir>]\n\n" +
       "Options:\n" +
-      "  --mount-root <dir>  Mount root (default ./mount)\n" +
+      "  --mount-root <dir>  Mountpoint alternative to the positional form\n" +
       "  --agent-dir <dir>   Agent directory for tui (default .)\n" +
       "  --print             Print tui status once and exit\n" +
       "  --poll-ms <ms>      Bridge journal poll interval (default 200)\n" +
@@ -255,7 +270,7 @@ function parseCLI() {
     return parseArgs({
       allowPositionals: true,
       options: {
-        "mount-root": { type: "string", default: "./mount" },
+        "mount-root": { type: "string" },
         "agent-dir": { type: "string", default: "." },
         print: { type: "boolean", default: false },
         exec: { type: "string" },

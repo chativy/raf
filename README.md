@@ -80,22 +80,23 @@ terminal.
 Multiple independent mounts can run in separate terminals:
 
 ```bash
-./raf mount --mount-root ./mount-a
-./raf mount --mount-root ./mount-b
+./raf mount ./mount-a
+./raf mount ./mount-b
 ```
 
 Their state roots are the sibling paths `.rafstate/mount-a/` and
 `.rafstate/mount-b/`. A mount basename may not collide with another canonical
 mount path; the binding is stored in each instance's `.raf/mount.json`.
 Templates are not managed under the state base; `.template` may point to any
-user-managed directory.
+user-managed directory. The mountpoint defaults to `./mount`; `--mount-root`
+is also supported as the option form.
 
 Mount control commands:
 
 ```bash
-./raf mount --mount-root ./mount-a
+./raf mount ./mount-a
 ./raf list
-./raf unmount --mount-root ./mount-a
+./raf unmount ./mount-a
 ```
 
 Run `npm link` once to expose the command as `raf` instead of `./raf`.
