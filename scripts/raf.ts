@@ -17,42 +17,39 @@ import {
 } from "./mount-instance.ts";
 
 if (process.geteuid?.() === 0) {
-  throw new Error("Do not run RAF with sudo");
+  reportError(new Error("Do not run RAF with sudo"));
+  process.exit(1);
 }
 
-const { values, positionals } = parseArgs({
-  allowPositionals: true,
-  options: {
-    "mount-root": { type: "string", default: "./mount" },
-    "agent-dir": { type: "string", default: "." },
-    print: { type: "boolean", default: false },
-    exec: { type: "string" },
-    "poll-ms": { type: "string", default: "200" },
-  },
-});
+const { values, positionals } = parseCLI();
 const command = positionals[0];
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const mountRoot = resolve(values["mount-root"]);
 
-switch (command) {
-  case "mount":
-    await mount();
-    break;
-  case "unmount":
-    await unmount();
-    break;
-  case "list":
-    await list();
-    break;
-  case "tui":
-    await runAgentChat(resolve(values["agent-dir"]), values.print);
-    break;
-  case "help":
-  case undefined:
-    printHelp();
-    break;
-  default:
-    throw new Error(`unknown command ${JSON.stringify(command)}`);
+try {
+  switch (command) {
+    case "mount":
+      await mount();
+      break;
+    case "unmount":
+      await unmount();
+      break;
+    case "list":
+      await list();
+      break;
+    case "tui":
+      await runAgentChat(resolve(values["agent-dir"]), values.print);
+      break;
+    case "help":
+    case undefined:
+      printHelp();
+      break;
+    default:
+      throw new Error(`unknown command ${JSON.stringify(command)}`);
+  }
+} catch (error) {
+  reportError(error);
+  process.exitCode = 1;
 }
 
 async function mount(): Promise<void> {
@@ -251,4 +248,34 @@ async function readMountMetadata(
 
 async function canonicalPath(path: string): Promise<string> {
   return realpath(path).catch(() => path);
+}
+
+function parseCLI() {
+  try {
+    return parseArgs({
+      allowPositionals: true,
+      options: {
+        "mount-root": { type: "string", default: "./mount" },
+        "agent-dir": { type: "string", default: "." },
+        print: { type: "boolean", default: false },
+        exec: { type: "string" },
+        "poll-ms": { type: "string", default: "200" },
+      },
+    });
+  } catch (error) {
+    reportError(error);
+    process.exit(1);
+  }
+}
+
+function reportError(error: unknown): void {
+  if (process.env.RAF_DEBUG === "1" && error instanceof Error) {
+    process.stderr.write(`${error.stack ?? error.message}\n`);
+    return;
+  }
+  process.stderr.write(`raf: ${errorText(error)}\n`);
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
