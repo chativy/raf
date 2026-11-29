@@ -32,8 +32,8 @@ owns filesystem events and the TypeScript worker owns Durable sessions.
 
 | Component | Purpose |
 | --- | --- |
-| `npm run up` | Supervisor that starts, monitors, and stops `rafd` and the bridge. |
-| `rafd mount` | Go daemon exposing the macFUSE filesystem and event journal. |
+| `npm run up` | Launcher that builds and runs the mount controller, with fallback cleanup. |
+| `rafd mount` | Mount controller that exposes macFUSE and owns the bridge lifecycle. |
 | `src/main.ts` | TypeScript bridge routing journal events to per-agent workers. |
 | `src/worker.ts` | Persistent Durable worker owning one agent conversation. |
 | `/usr/local/libexec/raf-exec` | Root-owned setuid helper that validates a worker launch and drops to the agent UID/GID. |
@@ -52,6 +52,7 @@ Runtime locations:
 | `.rafstate/<mount-name>/.raf/bridge-cursor.json` | Last committed journal offset. |
 | `.rafstate/<mount-name>/.raf/bridge.lock` | Single bridge instance lock. |
 | `.rafstate/<mount-name>/.raf/sessions/` | Pi Durable JSONL session stores. |
+| `.rafstate/<mount-name>/.raf/rafd` | Built mount-controller binary for the instance. |
 | `.rafstate/<mount-name>/agents/.../inquiries/current.json` | Backing data for the read-only `inquiry` view. |
 
 ## Requirements
@@ -69,8 +70,8 @@ direnv exec .. npm run up
 ```
 
 `npm run up` uses the mount basename as its state instance. The default
-`mount/` therefore uses `.rafstate/mount/`, starts macFUSE and the Durable bridge
-together, and stops both on Ctrl-C. Create an agent in another terminal:
+`mount/` therefore uses `.rafstate/mount/`. It builds and launches `rafd`, which
+mounts macFUSE and starts the bridge. Create an agent in another terminal.
 
 Multiple independent mounts can run in separate terminals:
 
@@ -86,10 +87,13 @@ the binding is stored in `.raf/mount.json`.
 Templates are not managed under the state base; `.template` may point to any
 user-managed directory.
 
-Before mounting, the supervisor refuses an active mount and force-unmounts a
-stale inaccessible FSKit mount. On shutdown it stops the bridge first, then the
-mount daemon, and force-unmounts any remaining mount before exit. A `mkdir`
-failure caused by stale mount state triggers the same recovery and one retry.
+Before mounting, the launcher refuses an active mount and force-unmounts a stale
+inaccessible FSKit mount. `rafd` owns the bridge lifecycle: it checks the bridge
+before event dispatch and every five seconds, restarting it if it exited. On
+SIGINT or SIGTERM it stops the bridge, unmounts FUSE, and exits. Repeated
+interrupts remain in the same idempotent cleanup path. The launcher provides
+fallback bridge-lock and mountpoint cleanup. A `mkdir` failure caused by stale
+mount state triggers recovery and one retry.
 
 The helper installer is a one-time step. Do not run `npm run up` with `sudo`:
 macFUSE FSKit is registered for the normal user, while only the worker helper

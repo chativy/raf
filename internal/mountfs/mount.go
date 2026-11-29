@@ -25,6 +25,7 @@ type Mounted struct {
 	Server  server
 	journal *event.Journal
 	control *controller
+	events  <-chan struct{}
 	stop    chan struct{}
 	done    chan struct{}
 	once    sync.Once
@@ -70,6 +71,13 @@ func Mount(stateRoot, mountpoint string) (*Mounted, error) {
 		agentsRoot: filepath.Join(absoluteRoot, "agents"),
 		mountRoot:  absoluteMount,
 	}
+	eventNotify := make(chan struct{}, 1)
+	control.notifyEvent = func() {
+		select {
+		case eventNotify <- struct{}{}:
+		default:
+		}
+	}
 	if err := control.discoverAgents("", filepath.Join(absoluteRoot, "agents")); err != nil {
 		journal.Close()
 		return nil, err
@@ -114,11 +122,22 @@ func Mount(stateRoot, mountpoint string) (*Mounted, error) {
 		defer close(done)
 		control.watchInputStreams(stop)
 	}()
-	return &Mounted{Server: server, journal: journal, control: control, stop: stop, done: done}, nil
+	return &Mounted{
+		Server:  server,
+		journal: journal,
+		control: control,
+		events:  eventNotify,
+		stop:    stop,
+		done:    done,
+	}, nil
 }
 
 func (m *Mounted) Wait() {
 	m.Server.Wait()
+}
+
+func (m *Mounted) Events() <-chan struct{} {
+	return m.events
 }
 
 func (m *Mounted) Close() error {

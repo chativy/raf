@@ -20,16 +20,17 @@ import (
 )
 
 type controller struct {
-	mu         sync.Mutex
-	journal    *event.Journal
-	identities *identity.Store
-	adminUID   uint32
-	agentsRoot string
-	mountRoot  string
-	inputMu    sync.Mutex
-	inputs     map[string]*inputStream
-	configMu   sync.RWMutex
-	overlays   map[string]cachedOverlay
+	mu          sync.Mutex
+	journal     *event.Journal
+	identities  *identity.Store
+	adminUID    uint32
+	agentsRoot  string
+	mountRoot   string
+	notifyEvent func()
+	inputMu     sync.Mutex
+	inputs      map[string]*inputStream
+	configMu    sync.RWMutex
+	overlays    map[string]cachedOverlay
 }
 
 type cachedOverlay struct {
@@ -92,7 +93,7 @@ func (c *controller) commitPrompt(agentPath, agentDir, text string, callerUID ui
 	if !exists {
 		return c.failPrompt(agentPath, agentDir, fmt.Errorf("identity for agent %q is missing", agentPath))
 	}
-	if err := c.journal.Append(event.Prompt, agentPath, text, record.CreatorUID, record.UID, record.GID); err != nil {
+	if err := c.appendEvent(event.Prompt, agentPath, text, record.CreatorUID, record.UID, record.GID); err != nil {
 		return c.failPrompt(agentPath, agentDir, err)
 	}
 	return nil
@@ -166,7 +167,7 @@ func (c *controller) commitInput(agentPath, agentDir, text string, callerUID uin
 		return fmt.Errorf("identity for agent %q is missing", agentPath)
 	}
 	if inquiryID, waiting := c.inquiryID(agentDir); waiting {
-		return c.journal.AppendAnswer(
+		return c.appendAnswer(
 			agentPath,
 			text,
 			inquiryID,
@@ -175,7 +176,7 @@ func (c *controller) commitInput(agentPath, agentDir, text string, callerUID uin
 			record.GID,
 		)
 	}
-	return c.journal.Append(event.Input, agentPath, text, record.CreatorUID, record.UID, record.GID)
+	return c.appendEvent(event.Input, agentPath, text, record.CreatorUID, record.UID, record.GID)
 }
 
 func (c *controller) commitCancel(agentPath, agentDir, reason string, callerUID uint32) error {
@@ -205,7 +206,43 @@ func (c *controller) commitCancel(agentPath, agentDir, reason string, callerUID 
 	if err := c.writeStatus(agentPath, agentDir, status.Canceled, value); err != nil {
 		return err
 	}
-	return c.journal.Append(event.Cancel, agentPath, value, record.CreatorUID, record.UID, record.GID)
+	return c.appendEvent(event.Cancel, agentPath, value, record.CreatorUID, record.UID, record.GID)
+}
+
+func (c *controller) appendEvent(
+	kind event.Kind,
+	agentPath string,
+	text string,
+	creatorUID uint32,
+	principalUID uint32,
+	principalGID uint32,
+) error {
+	if err := c.journal.Append(kind, agentPath, text, creatorUID, principalUID, principalGID); err != nil {
+		return err
+	}
+	c.eventCommitted()
+	return nil
+}
+
+func (c *controller) appendAnswer(
+	agentPath string,
+	text string,
+	inquiryID string,
+	creatorUID uint32,
+	principalUID uint32,
+	principalGID uint32,
+) error {
+	if err := c.journal.AppendAnswer(agentPath, text, inquiryID, creatorUID, principalUID, principalGID); err != nil {
+		return err
+	}
+	c.eventCommitted()
+	return nil
+}
+
+func (c *controller) eventCommitted() {
+	if c.notifyEvent != nil {
+		c.notifyEvent()
+	}
 }
 
 func (c *controller) callerUID(ctx context.Context) uint32 {

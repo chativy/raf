@@ -296,8 +296,11 @@ The TypeScript bridge owns a durable cursor over
 its event is dispatched. Each active agent has one persistent worker process
 speaking JSON lines over stdin/stdout.
 
-`npm run up` supervises the Go mount and TypeScript bridge as one process tree.
-It creates the runtime directories and shuts both children down together.
+`npm run up` builds and launches the Go mount controller. The controller mounts
+the filesystem, starts the bridge, checks it before event dispatch and every
+five seconds, and restarts it when needed. On shutdown the controller stops the
+bridge before unmounting. The launcher only provides fallback mountpoint and
+bridge-lock cleanup.
 
 - Prompt and input event IDs are Durable `requestId` values.
 - The worker opens JSONL storage under `.raf/sessions/`.

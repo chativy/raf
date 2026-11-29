@@ -6,6 +6,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"github.com/chativy/raf/internal/agent"
 	"github.com/chativy/raf/internal/identity"
@@ -76,15 +77,41 @@ func mount(root, mountpoint string) error {
 	}
 	defer mounted.Close()
 
+	bridge := newBridgeSupervisor(root, mountpoint)
+	if err := bridge.ensure(); err != nil {
+		fmt.Fprintf(os.Stderr, "bridge: %v\n", err)
+	}
+	defer bridge.stop()
+
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(signals)
-	go func() {
-		<-signals
-		mounted.Server.Unmount()
-	}()
 
 	fmt.Printf("mounted %s\n", mountpoint)
-	mounted.Wait()
+	mountDone := make(chan struct{})
+	go func() {
+		mounted.Wait()
+		close(mountDone)
+	}()
+	watchdog := time.NewTicker(5 * time.Second)
+	defer watchdog.Stop()
+loop:
+	for {
+		select {
+		case <-signals:
+			break loop
+		case <-mountDone:
+			break loop
+		case <-watchdog.C:
+			if err := bridge.ensure(); err != nil {
+				fmt.Fprintf(os.Stderr, "bridge: %v\n", err)
+			}
+		case <-mounted.Events():
+			if err := bridge.ensure(); err != nil {
+				fmt.Fprintf(os.Stderr, "bridge: %v\n", err)
+			}
+		}
+	}
+	bridge.stop()
 	return nil
 }
