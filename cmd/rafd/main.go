@@ -71,6 +71,15 @@ func prepare(root, agentID string) error {
 }
 
 func mount(root, mountpoint string) error {
+	root, err := filepath.Abs(root)
+	if err != nil {
+		return fmt.Errorf("resolve state root: %w", err)
+	}
+	mountpoint, err = filepath.Abs(mountpoint)
+	if err != nil {
+		return fmt.Errorf("resolve mountpoint: %w", err)
+	}
+	defer removeDaemonMetadataIfOwned(root, os.Getpid())
 	mounted, err := mountfs.Mount(root, mountpoint)
 	if err != nil {
 		return err

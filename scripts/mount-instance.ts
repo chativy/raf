@@ -7,6 +7,15 @@ type MountMetadata = {
   readonly mountRoot: string;
 };
 
+export type DaemonMetadata = {
+  readonly instance: string;
+  readonly mountRoot: string;
+  readonly stateRoot: string;
+  readonly pid: number;
+  readonly logPath: string;
+  readonly startedAt: string;
+};
+
 const reservedNames = new Set([".raf", "agents", "templates", "mounts", "instances"]);
 
 export async function prepareMountInstanceState(
@@ -55,6 +64,50 @@ export function mountInstanceName(mountRoot: string): string {
     throw new Error(`Mount root basename ${JSON.stringify(name)} cannot be used as a state instance`);
   }
   return name;
+}
+
+export function daemonMetadataPath(stateRoot: string): string {
+  return join(stateRoot, ".raf", "daemon.json");
+}
+
+export async function writeDaemonMetadata(
+  stateRoot: string,
+  value: DaemonMetadata,
+): Promise<void> {
+  const path = daemonMetadataPath(stateRoot);
+  await mkdir(dirname(path), { recursive: true });
+  const temporary = `${path}.${process.pid}.tmp`;
+  await writeFile(temporary, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
+  await rename(temporary, path);
+}
+
+export async function readDaemonMetadata(stateRoot: string): Promise<DaemonMetadata | undefined> {
+  let data: string;
+  try {
+    data = await readFile(daemonMetadataPath(stateRoot), "utf8");
+  } catch (error) {
+    if (isMissing(error)) return undefined;
+    throw error;
+  }
+  const value = JSON.parse(data) as Partial<DaemonMetadata>;
+  if (
+    typeof value.instance !== "string" ||
+    typeof value.mountRoot !== "string" ||
+    typeof value.stateRoot !== "string" ||
+    typeof value.pid !== "number" ||
+    typeof value.logPath !== "string" ||
+    typeof value.startedAt !== "string"
+  ) {
+    throw new Error(`Invalid daemon metadata in ${daemonMetadataPath(stateRoot)}`);
+  }
+  return {
+    instance: value.instance,
+    mountRoot: value.mountRoot,
+    stateRoot: value.stateRoot,
+    pid: value.pid,
+    logPath: value.logPath,
+    startedAt: value.startedAt,
+  };
 }
 
 async function readMetadata(path: string): Promise<MountMetadata | undefined> {

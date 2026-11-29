@@ -32,8 +32,8 @@ owns filesystem events and the TypeScript worker owns Durable sessions.
 
 | Component | Purpose |
 | --- | --- |
-| `npm run up` | Launcher that builds and runs the mount controller, with fallback cleanup. |
-| `rafd mount` | Mount controller that exposes macFUSE and owns the bridge lifecycle. |
+| `raf` | Public command for `mount`, `unmount`, and `list`. |
+| `rafd mount` | Internal detached mount controller that owns the bridge lifecycle. |
 | `src/main.ts` | TypeScript bridge routing journal events to per-agent workers. |
 | `src/worker.ts` | Persistent Durable worker owning one agent conversation. |
 | `/usr/local/libexec/raf-exec` | Root-owned setuid helper that validates a worker launch and drops to the agent UID/GID. |
@@ -53,6 +53,8 @@ Runtime locations:
 | `.rafstate/<mount-name>/.raf/bridge.lock` | Single bridge instance lock. |
 | `.rafstate/<mount-name>/.raf/sessions/` | Pi Durable JSONL session stores. |
 | `.rafstate/<mount-name>/.raf/rafd` | Built mount-controller binary for the instance. |
+| `.rafstate/<mount-name>/.raf/daemon.json` | Daemon PID, mount path, start time, and log path. |
+| `.rafstate/<mount-name>/.raf/daemon.log` | Detached mount-controller and bridge log. |
 | `.rafstate/<mount-name>/agents/.../inquiries/current.json` | Backing data for the read-only `inquiry` view. |
 
 ## Requirements
@@ -66,18 +68,20 @@ Runtime locations:
 ```bash
 npm install --ignore-scripts
 sudo npm run install-helper
-direnv exec .. npm run up
+direnv exec .. ./raf mount
 ```
 
-`npm run up` uses the mount basename as its state instance. The default
-`mount/` therefore uses `.rafstate/mount/`. It builds and launches `rafd`, which
-mounts macFUSE and starts the bridge. Create an agent in another terminal.
+`raf mount` uses the mount basename as its state instance. The default `mount/`
+therefore uses `.rafstate/mount/`. It builds and launches `rafd` in the
+background, waits until the mount and bridge are ready, then returns to the
+shell. `npm run up` is an alias for `raf mount`. Create an agent in another
+terminal.
 
 Multiple independent mounts can run in separate terminals:
 
 ```bash
-npm run up -- --mount-root ./mount-a
-npm run up -- --mount-root ./mount-b
+./raf mount --mount-root ./mount-a
+./raf mount --mount-root ./mount-b
 ```
 
 Their state roots are `.rafstate/mount-a/` and `.rafstate/mount-b/`. Use
@@ -87,6 +91,30 @@ the binding is stored in `.raf/mount.json`.
 Templates are not managed under the state base; `.template` may point to any
 user-managed directory.
 
+Mount control commands:
+
+```bash
+./raf mount --mount-root ./mount-a
+./raf list
+./raf unmount --mount-root ./mount-a
+```
+
+Run `npm link` once to expose the command as `raf` instead of `./raf`.
+
+`raf list` prints each instance's mount, daemon, and bridge state. `raf unmount`
+terminates the detached daemon process group, waits for cleanup, and removes the
+instance daemon metadata.
+
+Using the system unmount command is also safe:
+
+```bash
+umount /path/to/mount
+```
+
+The mount controller detects the disappeared mount, stops the bridge, removes
+the bridge lock and daemon metadata, and exits. `raf list` then reports the
+instance as `unmounted/stopped`. `raf unmount` remains idempotent for this state.
+
 Before mounting, the launcher refuses an active mount and force-unmounts a stale
 inaccessible FSKit mount. `rafd` owns the bridge lifecycle: it checks the bridge
 before event dispatch and every five seconds, restarting it if it exited. On
@@ -95,7 +123,7 @@ interrupts remain in the same idempotent cleanup path. The launcher provides
 fallback bridge-lock and mountpoint cleanup. A `mkdir` failure caused by stale
 mount state triggers recovery and one retry.
 
-The helper installer is a one-time step. Do not run `npm run up` with `sudo`:
+The helper installer is a one-time step. Do not run `raf mount` with `sudo`:
 macFUSE FSKit is registered for the normal user, while only the worker helper
 needs root privileges.
 
@@ -423,7 +451,7 @@ Supported provider names are currently `openai` and `anthropic`. The Anthropic
 provider also accepts an Anthropic-compatible gateway:
 
 ```bash
-direnv exec .. npm run up
+direnv exec .. ./raf mount
 ```
 
 Anthropic-compatible endpoints can be selected by `model.baseUrl` in

@@ -1,0 +1,12 @@
+#!/bin/sh
+self=$0
+while [ -L "$self" ]; do
+  directory=$(cd -P "$(dirname "$self")" && pwd)
+  self=$(readlink "$self")
+  case $self in
+    /*) ;;
+    *) self=$directory/$self ;;
+  esac
+done
+directory=$(cd -P "$(dirname "$self")" && pwd)
+exec node --experimental-strip-types "$directory/scripts/raf.ts" "$@"

@@ -4,8 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import {
+  daemonMetadataPath,
   mountInstanceName,
   prepareMountInstanceState,
+  readDaemonMetadata,
+  writeDaemonMetadata,
 } from "../scripts/mount-instance.ts";
 
 test("mount basename selects a direct child state root", async () => {
@@ -43,4 +46,19 @@ test("reserved and invalid instance names are rejected", () => {
   for (const name of [".raf", "agents", "templates", "mounts", "instances"]) {
     assert.throws(() => mountInstanceName(`/tmp/${name}`), /cannot be used/);
   }
+});
+
+test("daemon metadata round-trips inside the instance", async () => {
+  const root = await mkdtemp(join(tmpdir(), "raf-mount-instance-"));
+  const metadata = {
+    instance: "mount-a",
+    mountRoot: join(root, "mount-a"),
+    stateRoot: join(root, ".rafstate", "mount-a"),
+    pid: 1234,
+    logPath: join(root, ".rafstate", "mount-a", ".raf", "daemon.log"),
+    startedAt: new Date().toISOString(),
+  };
+  await writeDaemonMetadata(metadata.stateRoot, metadata);
+  assert.equal(daemonMetadataPath(metadata.stateRoot), join(metadata.stateRoot, ".raf", "daemon.json"));
+  assert.deepEqual(await readDaemonMetadata(metadata.stateRoot), metadata);
 });

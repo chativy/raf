@@ -4,6 +4,9 @@
   "description": "Reactive Agent Filesystem (RAF)",
   "private": true,
   "type": "module",
+  "bin": {
+    "raf": "./raf"
+  },
   "engines": {
     "node": ">=22.19.0"
   },
@@ -11,8 +14,9 @@
     "bridge": "node --experimental-strip-types src/main.ts",
     "check": "tsc --noEmit",
     "install-helper": "node --experimental-strip-types scripts/install-helper.ts",
+    "raf": "node --experimental-strip-types scripts/raf.ts",
     "test": "node --experimental-strip-types --test test/*.test.ts",
-    "up": "node --experimental-strip-types scripts/up.ts"
+    "up": "node --experimental-strip-types scripts/raf.ts mount"
   },
   "dependencies": {
     "@earendil-works/chord": "1.6.0",

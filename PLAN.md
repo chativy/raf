@@ -12,10 +12,16 @@ same input file.
 The Go daemon owns the filesystem and event journal. A TypeScript bridge owns Pi
 Durable sessions, model calls, tools, and skills.
 
-`scripts/up.ts` supervises both processes. Preflight distinguishes active,
-absent, and stale mountpoints; stale FSKit mounts are force-unmounted before
-recreation. The shutdown finalizer stops the bridge, stops the mount daemon, and
-force-unmounts any remaining mount.
+`raf mount` launches a detached mount daemon. The daemon starts the bridge,
+checks it before event dispatch and every five seconds, and restarts it when
+needed. Preflight distinguishes active, absent, and stale mountpoints; stale
+FSKit mounts are force-unmounted before recreation. `raf unmount` terminates the
+daemon group and force-unmounts any remaining mount. `raf list` reports daemon,
+bridge, and mount state.
+
+An external `umount` also stops the bridge and daemon through mount-loss
+detection. Daemon metadata and the bridge lock are removed; the mount instance
+metadata remains so `raf list` can report the stopped instance.
 
 ## Agent Layout
 
@@ -296,7 +302,7 @@ The TypeScript bridge owns a durable cursor over
 its event is dispatched. Each active agent has one persistent worker process
 speaking JSON lines over stdin/stdout.
 
-`npm run up` builds and launches the Go mount controller. The controller mounts
+`raf mount` builds and launches the Go mount controller. The controller mounts
 the filesystem, starts the bridge, checks it before event dispatch and every
 five seconds, and restarts it when needed. On shutdown the controller stops the
 bridge before unmounting. The launcher only provides fallback mountpoint and
