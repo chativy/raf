@@ -143,7 +143,13 @@ function chatLines(value: unknown): ChatLine[] {
     return [{ role: "you", text: JSON.stringify(value.value) }];
   }
   if (value.type === "tool.start" && typeof value.name === "string") {
-    return [{ role: "tool", text: `calling ${value.name}` }];
+    return [{ role: "tool", text: toolInvocation(value.name, value.arguments) }];
+  }
+  if (value.type === "tool.arguments" && typeof value.name === "string") {
+    return [{ role: "tool", text: toolInvocation(value.name, value.arguments) }];
+  }
+  if (value.type === "tool.end" && typeof value.name === "string") {
+    return [{ role: "tool", text: toolResult(value.name, value) }];
   }
   if (value.type === "error") {
     const text =
@@ -155,6 +161,24 @@ function chatLines(value: unknown): ChatLine[] {
     return [{ role: "error", text }];
   }
   return [];
+}
+
+function toolInvocation(name: string, argumentsValue: unknown): string {
+  if (isRecord(argumentsValue) && typeof argumentsValue.command === "string") {
+    return `${name} command: ${argumentsValue.command}`;
+  }
+  if (argumentsValue === undefined) return `calling ${name}`;
+  return `${name} arguments: ${JSON.stringify(argumentsValue) ?? String(argumentsValue)}`;
+}
+
+function toolResult(name: string, value: Readonly<Record<string, unknown>>): string {
+  const status = typeof value.status === "string" ? value.status : "done";
+  const label = status === "done" ? "result" : status;
+  const output =
+    typeof value.output === "string" && value.output.trim() !== ""
+      ? value.output.replace(/\n$/, "")
+      : "(no output)";
+  return `${name} ${label}: ${output}`;
 }
 
 class ChatTail {

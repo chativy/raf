@@ -118,7 +118,7 @@ raf tui
 
 The prompt shows the current status, for example `[done] you>`. Every submitted
 message is appended to `input`; the TUI never writes the initial `prompt`.
-Responses, questions, tool starts, and errors are read from
+Responses, questions, tool commands and results, and errors are read from
 `response.jsonl`. Use `/history`, `/status`, or `/exit` while chatting.
 `raf tui --print` prints existing history and exits.
 
