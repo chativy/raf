@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { hasApi } from "@earendil-works/pi-ai/models";
 import { createProductionModels, resolveModelConfig } from "../src/models.ts";
 
 test("Anthropic-compatible base URL and custom model ID override the catalog", () => {
@@ -12,7 +13,12 @@ test("Anthropic-compatible base URL and custom model ID override the catalog", (
   try {
     const models = createProductionModels("anthropic");
     assert.equal(models.getProvider("anthropic")?.baseUrl, "https://example.invalid/anthropic");
-    assert.equal(models.getModel("anthropic", "custom-model")?.id, "custom-model");
+    const model = models.getModel("anthropic", "custom-model");
+    assert.equal(model?.id, "custom-model");
+    assert(model !== undefined);
+    assert(hasApi(model, "anthropic-messages"));
+    assert.equal(model.compat?.supportsMidConvoToolChanges, undefined);
+    assert.equal(model.compat?.allowedFallbackModels, undefined);
   } finally {
     restore("ANTHROPIC_BASE_URL", previous.baseUrl);
     restore("ANTHROPIC_MODEL", previous.model);

@@ -50,7 +50,12 @@ export function createProductionModels(provider: string, options: ProductionMode
         models.setProvider(base);
         return models;
       }
-      const template = base.getModels()[0];
+      const catalog = base.getModels();
+      // Custom-compatible endpoints may reject newer Anthropic-only request fields.
+      const template =
+        catalog.find((candidate) => candidate.id === modelId) ??
+        catalog.find((candidate) => candidate.id === "claude-sonnet-4-5") ??
+        catalog[0];
       if (template === undefined) throw new Error("Anthropic provider has no model template");
       const custom = {
         ...template,
