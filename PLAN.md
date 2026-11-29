@@ -20,6 +20,11 @@ daemon group and force-unmounts any remaining mount. `raf list` reports daemon,
 bridge, and mount state by scanning macFUSE mountpoints and checking the sibling
 `.rafstate/<mount-name>/` state directory, without a registry or marker file.
 
+`raf tui` is a minimal line-oriented client run from an agent directory. It
+appends messages to `input`, tails `response.jsonl`, shows status in its prompt,
+and supports inquiry answers and basic history/status commands. It does not
+write the initial `prompt`.
+
 An external `umount` also stops the bridge and daemon through mount-loss
 detection. Daemon metadata and the bridge lock are removed.
 

@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { parseArgs } from "node:util";
 import { cleanupMountpoint, prepareMountpoint } from "./mount-lifecycle.ts";
 import { macFuseMountpoints, stateRootForMount } from "./raf-mounts.ts";
+import { runAgentChat } from "./agent-tui.ts";
 import {
   daemonMetadataPath,
   mountInstanceName,
@@ -23,6 +24,8 @@ const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     "mount-root": { type: "string", default: "./mount" },
+    "agent-dir": { type: "string", default: "." },
+    print: { type: "boolean", default: false },
     exec: { type: "string" },
     "poll-ms": { type: "string", default: "200" },
   },
@@ -40,6 +43,9 @@ switch (command) {
     break;
   case "list":
     await list();
+    break;
+  case "tui":
+    await runAgentChat(resolve(values["agent-dir"]), values.print);
     break;
   case "help":
   case undefined:
@@ -151,9 +157,11 @@ async function list(): Promise<void> {
 
 function printHelp(): void {
   process.stdout.write(
-    "Usage: raf <mount|unmount|list> [options]\n\n" +
+    "Usage: raf <mount|unmount|list|tui> [options]\n\n" +
       "Options:\n" +
       "  --mount-root <dir>  Mount root (default ./mount)\n" +
+      "  --agent-dir <dir>   Agent directory for tui (default .)\n" +
+      "  --print             Print tui status once and exit\n" +
       "  --poll-ms <ms>      Bridge journal poll interval (default 200)\n" +
       "  --exec <path>       Worker helper executable\n",
   );

@@ -106,6 +106,21 @@ printed with their daemon and bridge state. This discovers RAF mounts without a
 separate registry or marker file. `raf unmount` terminates the detached daemon
 process group, waits for cleanup, and removes the instance daemon metadata.
 
+### Agent chat TUI
+
+Run the minimal chat client from an already bootstrapped agent directory:
+
+```bash
+cd mount/agents/agent-001
+raf tui
+```
+
+The prompt shows the current status, for example `[done] you>`. Every submitted
+message is appended to `input`; the TUI never writes the initial `prompt`.
+Responses, questions, tool starts, and errors are read from
+`response.jsonl`. Use `/history`, `/status`, or `/exit` while chatting.
+`raf tui --print` prints existing history and exits.
+
 Using the system unmount command is also safe:
 
 ```bash
