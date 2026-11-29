@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import { promisify } from "node:util";
 import { parseArgs } from "node:util";
 import { cleanupMountpoint, prepareMountpoint } from "./mount-lifecycle.ts";
+import { prepareMountInstanceState } from "./mount-instance.ts";
 
 if (process.geteuid?.() === 0) {
   throw new Error(
@@ -15,16 +16,16 @@ if (process.geteuid?.() === 0) {
 
 const { values } = parseArgs({
   options: {
-    "state-root": { type: "string", default: "./.rafstate" },
+    "state-base": { type: "string", default: "./.rafstate" },
     "mount-root": { type: "string", default: "./mount" },
     exec: { type: "string" },
     "poll-ms": { type: "string", default: "200" },
   },
 });
-let stateRoot = resolve(values["state-root"]);
-await mkdir(stateRoot, { recursive: true });
-stateRoot = await realpath(stateRoot);
+const stateBase = resolve(values["state-base"]);
+await mkdir(stateBase, { recursive: true });
 const mountRoot = await prepareMountpoint(resolve(values["mount-root"]));
+const stateRoot = await prepareMountInstanceState(await realpath(stateBase), mountRoot);
 
 const mount = spawn(
   "go",

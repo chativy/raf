@@ -45,13 +45,14 @@ Runtime locations:
 | --- | --- |
 | `mount/agents/` | Canonical agent filesystem namespace. |
 | `mount/by-status/` | Read-only virtual status view. |
-| `.rafstate/agents/` | Persistent agent backing directories. |
-| `.rafstate/.raf/identities.json` | Allocated creator and execution identities. |
-| `.rafstate/.raf/events.jsonl` | Filesystem trigger journal. |
-| `.rafstate/.raf/bridge-cursor.json` | Last committed journal offset. |
-| `.rafstate/.raf/bridge.lock` | Single bridge instance lock. |
-| `.rafstate/.raf/sessions/` | Pi Durable JSONL session stores. |
-| `.rafstate/agents/.../inquiries/current.json` | Backing data for the read-only `inquiry` view. |
+| `.rafstate/<mount-name>/agents/` | Persistent agent backing directories for that mount. |
+| `.rafstate/<mount-name>/.raf/mount.json` | Canonical mount path bound to the state instance. |
+| `.rafstate/<mount-name>/.raf/identities.json` | Allocated creator and execution identities. |
+| `.rafstate/<mount-name>/.raf/events.jsonl` | Filesystem trigger journal. |
+| `.rafstate/<mount-name>/.raf/bridge-cursor.json` | Last committed journal offset. |
+| `.rafstate/<mount-name>/.raf/bridge.lock` | Single bridge instance lock. |
+| `.rafstate/<mount-name>/.raf/sessions/` | Pi Durable JSONL session stores. |
+| `.rafstate/<mount-name>/agents/.../inquiries/current.json` | Backing data for the read-only `inquiry` view. |
 
 ## Requirements
 
@@ -67,8 +68,23 @@ sudo npm run install-helper
 direnv exec .. npm run up
 ```
 
-`npm run up` creates `.rafstate/` and `mount/`, starts macFUSE and the Durable
-bridge together, and stops both on Ctrl-C. Create an agent in another terminal:
+`npm run up` uses the mount basename as its state instance. The default
+`mount/` therefore uses `.rafstate/mount/`, starts macFUSE and the Durable bridge
+together, and stops both on Ctrl-C. Create an agent in another terminal:
+
+Multiple independent mounts can run in separate terminals:
+
+```bash
+npm run up -- --mount-root ./mount-a
+npm run up -- --mount-root ./mount-b
+```
+
+Their state roots are `.rafstate/mount-a/` and `.rafstate/mount-b/`. Use
+`--state-base <directory>` to change the parent directory containing all
+instances. A mount basename may not collide with another canonical mount path;
+the binding is stored in `.raf/mount.json`.
+Templates are not managed under the state base; `.template` may point to any
+user-managed directory.
 
 Before mounting, the supervisor refuses an active mount and force-unmounts a
 stale inaccessible FSKit mount. On shutdown it stops the bridge first, then the
@@ -423,18 +439,18 @@ Prompts and follow-up inputs are submitted with their event ID as the Durable
   to `input`
 - `done`: final usage and completion record
 
-Each complete `input` line is one message. Writing one JSON value, as in a
-single JSONL record, passes that value to the tool. Other non-empty content is
-delivered as `{"text": "<contents>"}`. The read-only `inquiry` file disappears
-from the agent view outside the waiting state; inquiry history remains in
-`response.jsonl`.
+Each complete `input` line is one message. Valid JSON is parsed and preserved;
+other non-empty content is delivered as `{"text": "<contents>"}`. This applies
+to normal follow-up input and inquiry answers. The read-only `inquiry` file
+disappears from the agent view outside the waiting state; inquiry history
+remains in `response.jsonl`.
 Use `response.md` for the current answer and `response.jsonl` when earlier
 answers, tool calls, inquiries, or errors are needed.
 
 When `/usr/local/libexec/raf-exec` exists, the bridge uses it
 automatically. Without the helper, workers run under the bridge process UID for
 development.
-For split debugging, `npm run bridge -- --state-root ./.rafstate --mount-root ./mount`
+For split debugging, `npm run bridge -- --state-root ./.rafstate/mount --mount-root ./mount`
 starts only the bridge.
 
 ## Verify
@@ -442,7 +458,7 @@ starts only the bridge.
 ```bash
 ls mount/agents/agent-001
 ls -la mount/by-status/queued/agent-001
-tail -n 1 .rafstate/.raf/events.jsonl
+tail -n 1 .rafstate/mount/.raf/events.jsonl
 ```
 
 Run unit tests with:

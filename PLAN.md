@@ -62,8 +62,8 @@ working overlay.
 
 Each agent receives a persistent UID/GID from the configured pool, currently
 `45000-45999`. Allocations live in
-`<state-root>/.raf/identities.json`. The development default state root
-is `.rafstate/`.
+`<state-root>/.raf/identities.json`. `npm run up` derives the state root from
+the mount basename under `.rafstate/`, for example `.rafstate/mount-a/`.
 
 Creation permission and ownership are separate:
 
@@ -191,6 +191,8 @@ the current inquiry ID. In `queued`, `running`, or a parked-tool `waiting`
 state, it appends a normal input event. After `done`, it removes the completion
 marker, sets status to `running`, and starts another Durable turn in the same
 conversation. `input` is unavailable in `setup`, `failed`, and `canceled`.
+Valid JSON is preserved as structured data; other content is wrapped as
+`{"text": "<contents>"}`.
 
 The daemon tails the physical append file and commits complete lines in file
 order. Concurrent producers must use append mode and emit one complete
