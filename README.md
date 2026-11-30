@@ -1,8 +1,8 @@
 # Reactive Agent Filesystem (RAF)
 
-Reactive Agent Filesystem (RAF) exposes Pi Durable agents through a macFUSE filesystem. An agent
-directory under `agents/` merges a read-only lower directory with an agent-local
-upper directory.
+Reactive Agent Filesystem (RAF) is a filesystem interface for reactive Pi Durable agents. An
+agent directory under `agents/` merges a read-only lower directory with an agent-local upper
+directory.
 
 The detailed design is in [PLAN.md](PLAN.md).
 
