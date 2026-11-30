@@ -6,8 +6,9 @@ directory.
 
 ## Overview
 
-RAF exists to give agents a uniform way to access the rest of the system. It begins as an SDK, but
-is intended to become an operating-system primitive available to any application.
+RAF exists to give agents a uniform way to access the rest of the system. Today, Pi Durable supplies
+the underlying agent runtime as an SDK. The long-term goal is to turn that runtime into an
+operating-system capability available to every application.
 
 The filesystem is the right abstraction for that role. It is mature, universally available, and
 already understood by software written in any language. Agents cannot reasonably absorb every
