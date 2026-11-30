@@ -362,9 +362,10 @@ shown in the agent prompt with `[system]` or `[agent]` and the source path. The
 agent reads a matching skill through the normal `read` tool. Reading an
 advertised system skill outside the agent directory is explicitly allowed.
 
-The fullset template includes an example agent skill:
+The fullset template includes RAF usage and example agent skills:
 
 ```text
+templates/fullset/skills/raf-usage/SKILL.md
 templates/fullset/skills/source-summary/SKILL.md
 ```
 

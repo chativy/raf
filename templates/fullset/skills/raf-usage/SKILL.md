@@ -1,0 +1,82 @@
+---
+name: raf-usage
+description: Explain or operate Reactive Agent Filesystem (RAF) mounts, agents, control files, statuses, TUI, subagents, and background processes.
+---
+
+# RAF Usage
+
+RAF exposes Pi Durable agents as directories under a macFUSE mount.
+
+```text
+mount/
+├── agents/<agent>/
+│   ├── config.json
+│   ├── prompt
+│   ├── input
+│   ├── status.json
+│   ├── response.jsonl
+│   ├── response.md
+│   ├── work/
+│   └── agents/<child>/
+└── by-status/<status>/<agent>/
+```
+
+## Start and inspect
+
+Run RAF commands outside the agent filesystem:
+
+```bash
+raf mount [mountpoint]
+raf list
+raf unmount [mountpoint]
+raf ps [mountpoint]
+raf kill <agent> <job-id> [mountpoint]
+raf tui
+```
+
+`raf ps` hides exited background jobs. Use `--all` or `--exited` when needed.
+Run `raf tui` from an agent directory to connect directly, or elsewhere to
+choose an agent interactively.
+
+## Agent status
+
+Statuses are `setup`, `queued`, `running`, `waiting`, `done`, `failed`, and
+`canceled`. `done`, `failed`, and `canceled` are terminal. Sending to `input`
+can reactivate a `done` agent. Canceled or failed agents require a new prompt.
+
+## Control files
+
+- `prompt` is the initial request. Write it once and close the file. A template
+  prompt is materialized into the agent when the template bootstrap completes.
+- `input` is append-only. Each complete line is one follow-up message. Prefer it
+  over modifying other runtime files.
+- `config.json` controls the model, tools, skills, limits, and state commands.
+- `status.json`, `response.jsonl`, `response.md`, and `done` are runtime output.
+  Read them; do not edit them by hand.
+- `inquiry` exists only while waiting for an `ask_user` answer. Respond by
+  appending to `input`.
+- `cancel` exists while active. Writing and closing it requests cancellation.
+
+## Agent workspace
+
+Tool calls run in `work/`; `work/` is created automatically. Treat paths as
+relative to that directory and keep generated files inside the agent workspace.
+
+Create a direct subagent from `work/` with:
+
+```bash
+mkdir -p ../agents/<child-id>
+```
+
+Prepare the child before writing its prompt. A user or parent can create direct
+children, but agents cannot access parents or siblings.
+
+## Background processes
+
+The bridge records processes that remain after `bash` under the agent UID.
+When one exits, including a normal exit, the agent receives an `input` message
+with the command and retained output. Unmount stops recorded jobs; remount
+restarts jobs whose desired state is still `running`. `raf kill` marks a job
+stopped so it will not be restarted on remount.
+
+Use `raf ps` and `raf kill` rather than manually killing arbitrary PIDs.
