@@ -107,8 +107,13 @@ Background process commands:
 
 ```bash
 ./raf ps ./mount-a
+./raf ps --all ./mount-a
+./raf ps --exited ./mount-a
 ./raf kill agent-001 <job-id> ./mount-a
 ```
+
+`raf ps` hides exited jobs by default. `--all` includes both active and exited
+jobs; `--exited` shows only exited jobs.
 
 Run `npm link` once to expose the command as `raf` instead of `./raf`.
 

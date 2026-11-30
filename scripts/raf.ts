@@ -57,7 +57,7 @@ try {
       await list();
       break;
     case "ps":
-      await ps();
+      await ps(values.all, values.exited);
       break;
     case "kill":
       await kill(positionals[1], positionals[2]);
@@ -193,9 +193,12 @@ async function list(): Promise<void> {
   process.stdout.write(`${rows.join("\n")}\n`);
 }
 
-async function ps(): Promise<void> {
+async function ps(all: boolean, exitedOnly: boolean): Promise<void> {
+  if (all && exitedOnly) throw new Error("specify either --all or --exited, not both");
   const response = await bridgeControl({ action: "ps" });
-  const processes = response.processes ?? [];
+  const processes = (response.processes ?? []).filter((process) =>
+    all ? true : exitedOnly ? process.status === "exited" : process.status !== "exited"
+  );
   const rows = ["AGENT\tJOB\tSTATUS\tPIDS\tCOMMAND"];
   for (const process of processes) {
     rows.push(
@@ -289,6 +292,8 @@ function printHelp(): void {
       "  --mount-root <dir>  Mountpoint alternative to the positional form\n" +
       "  --agent-dir <dir>   Agent directory for tui (default .)\n" +
       "  --print             Print tui status once and exit\n" +
+      "  --all               Show running and exited background processes\n" +
+      "  --exited            Show only exited background processes\n" +
       "  --poll-ms <ms>      Bridge journal poll interval (default 200)\n" +
       "  --exec <path>       Worker helper executable\n",
   );
@@ -388,6 +393,8 @@ function parseCLI() {
         "mount-root": { type: "string" },
         "agent-dir": { type: "string", default: "." },
         print: { type: "boolean", default: false },
+        all: { type: "boolean", default: false },
+        exited: { type: "boolean", default: false },
         exec: { type: "string" },
         "poll-ms": { type: "string", default: "200" },
       },
