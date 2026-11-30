@@ -101,6 +101,7 @@ try {
 }
 
 async function mount(): Promise<void> {
+  await ensureExecutionHelper();
   const preparedMount = await prepareMountpoint(mountRoot);
   const stateBase = join(dirname(preparedMount), ".rafstate");
   await mkdir(stateBase, { recursive: true });
@@ -168,6 +169,32 @@ async function runtimePath(compiled: string, source: string): Promise<string> {
     return compiledPath;
   } catch {
     return join(repositoryRoot, source);
+  }
+}
+
+async function ensureExecutionHelper(): Promise<void> {
+  if (process.env.RAF_DISABLE_HELPER === "1") return;
+  try {
+    await access("/usr/local/libexec/raf-exec");
+    return;
+  } catch {
+    // Install the bundled helper through sudo before the first mount.
+  }
+  const extension = import.meta.url.endsWith(".ts") ? ".ts" : ".js";
+  process.stdout.write("RAF execution helper is not installed; requesting sudo once.\n");
+  try {
+    execFileSync(
+      "sudo",
+      [
+        process.execPath,
+        ...(extension === ".ts" ? ["--experimental-strip-types"] : []),
+        fileURLToPath(import.meta.url),
+        "install-helper",
+      ],
+      { cwd: repositoryRoot, stdio: "inherit" },
+    );
+  } catch {
+    throw new Error("failed to install the RAF helper; run: sudo raf install-helper");
   }
 }
 

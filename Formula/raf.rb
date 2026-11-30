@@ -2,7 +2,7 @@ class Raf < Formula
   desc "Reactive Agent Filesystem for Pi Durable"
   homepage "https://github.com/chativy/raf"
   url "https://github.com/chativy/raf/releases/download/v0.1.0/chativy-raf-0.1.0.tgz"
-  sha256 "a388410a7839bc3c7db2729ee09c5377a7c23f64a19d406418f999123f787ae8"
+  sha256 "cfb496b01d0c64f3168b52210438f2864cd46efb647869ce97fc37531d54e0fe"
   license :cannot_represent
 
   depends_on :macos
@@ -17,7 +17,8 @@ class Raf < Formula
 
   def caveats
     <<~EOS
-      Install the root-owned execution helper once:
+      The root-owned execution helper is installed automatically with a sudo
+      prompt on the first `raf mount`. To preinstall it:
         sudo #{HOMEBREW_PREFIX}/bin/raf install-helper
     EOS
   end

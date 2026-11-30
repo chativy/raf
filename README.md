@@ -75,7 +75,6 @@ Homebrew:
 ```bash
 brew tap chativy/raf https://github.com/chativy/raf
 brew install chativy/raf/raf
-sudo raf install-helper
 ```
 
 Release tarball:
@@ -83,12 +82,15 @@ Release tarball:
 ```bash
 curl -LO https://github.com/chativy/raf/releases/download/v0.1.0/chativy-raf-0.1.0.tgz
 npm install -g ./chativy-raf-0.1.0.tgz
-sudo raf install-helper
 ```
 
 The package includes universal macOS arm64/amd64 `rafd` and `raf-exec`
-binaries. The root-owned setuid helper is installed separately because package
-managers do not install privileged execution helpers automatically.
+binaries. The root-owned setuid helper is installed automatically through a
+single sudo prompt on the first `raf mount`. To preinstall it manually:
+
+```bash
+sudo raf install-helper
+```
 
 Release packaging:
 
@@ -150,8 +152,8 @@ block, and `raf kill` accepts any unique ID prefix. Outside a RAF mount, running
 `raf ps` without a mountpoint queries every discovered RAF mount; inside a mount
 it defaults to that mount.
 
-For a source checkout, run `npm install --ignore-scripts`, `sudo ./raf
-install-helper`, and then `./raf mount`.
+For a source checkout, run `npm install --ignore-scripts` and then `./raf
+mount`. The first mount prompts for sudo if the execution helper is missing.
 
 `raf list` reads the system mount table and, for each macFUSE mountpoint,
 checks the sibling `.rafstate/<mount-name>/` directory. Matching instances are
@@ -197,9 +199,9 @@ interrupts remain in the same idempotent cleanup path. The launcher provides
 fallback bridge-lock and mountpoint cleanup. A `mkdir` failure caused by stale
 mount state triggers recovery and one retry.
 
-The helper installer is a one-time step. Do not run `raf mount` with `sudo`:
-macFUSE FSKit is registered for the normal user, while only the execution helper
-needs root privileges.
+The helper installer is a one-time step and runs automatically before the first
+mount. Do not run `raf mount` itself with `sudo`: macFUSE FSKit is registered
+for the normal user, while only the execution helper needs root privileges.
 
 ```bash
 mkdir mount/agents/agent-001
