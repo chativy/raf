@@ -1,7 +1,9 @@
 // Public RAF mount controller CLI.
 import { execFile, spawn } from "node:child_process";
 import { access, mkdir, open, readFile, realpath, unlink } from "node:fs/promises";
+import { connect } from "node:net";
 import { dirname, join, resolve } from "node:path";
+import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { parseArgs } from "node:util";
@@ -24,13 +26,17 @@ if (process.geteuid?.() === 0) {
 const { values, positionals } = parseCLI();
 const command = positionals[0];
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const acceptsMountpoint = command === "mount" || command === "unmount";
-const allowedPositionals = acceptsMountpoint ? 2 : 1;
+const allowedPositionals = command === "kill" ? 4 : command === "mount" || command === "unmount" || command === "ps" ? 2 : 1;
 if (positionals.length > allowedPositionals) {
   reportError(new Error(`unexpected arguments: ${positionals.slice(allowedPositionals).join(" ")}`));
   process.exit(1);
 }
-const positionalMountRoot = acceptsMountpoint ? positionals[1] : undefined;
+const positionalMountRoot =
+  command === "mount" || command === "unmount" || command === "ps"
+    ? positionals[1]
+    : command === "kill"
+      ? positionals[3]
+      : undefined;
 if (positionalMountRoot !== undefined && values["mount-root"] !== undefined) {
   reportError(new Error("specify the mountpoint either positionally or with --mount-root, not both"));
   process.exit(1);
@@ -47,6 +53,12 @@ try {
       break;
     case "list":
       await list();
+      break;
+    case "ps":
+      await ps();
+      break;
+    case "kill":
+      await kill(positionals[1], positionals[2]);
       break;
     case "tui":
       await runAgentChat(resolve(values["agent-dir"]), values.print);
@@ -179,12 +191,68 @@ async function list(): Promise<void> {
   process.stdout.write(`${rows.join("\n")}\n`);
 }
 
+async function ps(): Promise<void> {
+  const response = await bridgeControl({ action: "ps" });
+  const processes = response.processes ?? [];
+  const rows = ["AGENT\tJOB\tSTATUS\tPIDS\tCOMMAND"];
+  for (const process of processes) {
+    rows.push(
+      `${process.agentId}\t${process.id}\t${process.status}\t${process.pids.join(",")}\t${process.command
+        .split(/\s*\n\s*/)
+        .join(" ; ")}`,
+    );
+  }
+  process.stdout.write(`${rows.join("\n")}\n`);
+}
+
+async function kill(agentId: string | undefined, jobId: string | undefined): Promise<void> {
+  if (agentId === undefined || jobId === undefined) {
+    throw new Error("usage: raf kill <agent> <job-id> [mountpoint]");
+  }
+  const response = await bridgeControl({ action: "kill", agentId, jobId });
+  if (response.killed !== true) throw new Error(`background process not found: ${agentId}/${jobId}`);
+  process.stdout.write(`killed ${agentId}/${jobId}\n`);
+}
+
+async function bridgeControl(request: unknown): Promise<{
+  readonly processes?: ReadonlyArray<{
+    readonly agentId: string;
+    readonly id: string;
+    readonly status: string;
+    readonly pids: readonly number[];
+    readonly command: string;
+  }>;
+  readonly killed?: boolean;
+}> {
+  const canonical = await canonicalPath(mountRoot);
+  const stateRoot = stateRootForMount(canonical);
+  const socketPath = join(stateRoot, ".raf", "bridge.sock");
+  return new Promise((resolveResponse, reject) => {
+    const socket = connect(socketPath);
+    const lines = createInterface({ input: socket });
+    socket.once("error", reject);
+    socket.once("connect", () => socket.write(`${JSON.stringify(request)}\n`));
+    lines.once("line", (line) => {
+      socket.end();
+      try {
+        const response = JSON.parse(line) as { readonly error?: unknown };
+        if (typeof response.error === "string") reject(new Error(response.error));
+        else resolveResponse(response);
+      } catch (error) {
+        reject(error);
+      }
+    });
+  });
+}
+
 function printHelp(): void {
   process.stdout.write(
     "Usage:\n" +
       "  raf mount [mountpoint]\n" +
       "  raf unmount [mountpoint]\n" +
       "  raf list\n" +
+      "  raf ps [mountpoint]\n" +
+      "  raf kill <agent> <job-id> [mountpoint]\n" +
       "  raf tui [--agent-dir <dir>]\n\n" +
       "Options:\n" +
       "  --mount-root <dir>  Mountpoint alternative to the positional form\n" +

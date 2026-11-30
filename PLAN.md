@@ -324,6 +324,11 @@ bridge-lock cleanup.
   typed Durable signal, and wakes when `input` submits its answer.
 - Coding tools are launched through `raf-exec` when a privileged launch path is
   configured.
+- Bash-created processes that remain after the tool call are tracked by agent
+  UID in `.raf/processes.json`.
+- Process exit appends an `input` message to the owning agent; intentional
+  unmount stops jobs and the next bridge start restores desired-running jobs.
+- `raf ps` and `raf kill` use the bridge control socket.
 
 ## Skills
 

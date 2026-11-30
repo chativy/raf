@@ -1,0 +1,123 @@
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import type { AgentIdentity } from "../src/protocol.ts";
+import { ProcessRegistry } from "../src/process-registry.ts";
+
+const identity: AgentIdentity = {
+  path: "agent-1",
+  uid: 45_000,
+  gid: 45_000,
+  creatorUid: 501,
+};
+
+test("background process exit notifies the agent with output", async () => {
+  const root = await mkdtemp(join(tmpdir(), "raf-process-registry-"));
+  const stateRoot = join(root, "state");
+  const mountRoot = join(root, "mount");
+  const agentDir = join(mountRoot, "agents", identity.path);
+  await mkdir(join(stateRoot, ".raf"), { recursive: true });
+  await mkdir(agentDir, { recursive: true });
+  await writeFile(join(agentDir, "input"), "");
+  let alive = true;
+  const registry = new ProcessRegistry({
+    stateRoot,
+    mountRoot,
+    processControlPath: "",
+    toolRunnerPath: "",
+    scanProcesses: async () => alive ? [{ pid: 1001, command: "python worker.py" }] : [],
+  });
+  await registry.registerBash(identity, "python worker.py &", agentDir, "started\n");
+  alive = false;
+  await registry.monitor(new Map([[identity.path, identity]]));
+
+  const input = await readFile(join(agentDir, "input"), "utf8");
+  assert.match(input, /background process exited/);
+  assert.match(input, /python worker\.py/);
+  assert.match(input, /started/);
+  assert.equal(registry.list(identity.path)[0]?.status, "exited");
+  assert.equal(registry.list(identity.path)[0]?.desired, "stopped");
+});
+
+test("user kill records a stopped desired state and signals its pids", async () => {
+  const root = await mkdtemp(join(tmpdir(), "raf-process-kill-"));
+  const stateRoot = join(root, "state");
+  const mountRoot = join(root, "mount");
+  const agentDir = join(mountRoot, "agents", identity.path);
+  await mkdir(join(stateRoot, ".raf"), { recursive: true });
+  await mkdir(agentDir, { recursive: true });
+  await writeFile(
+    join(stateRoot, ".raf", "processes.json"),
+    JSON.stringify({
+      records: [{
+        id: "job-1",
+        agentId: identity.path,
+        command: "sleep 60",
+        cwd: agentDir,
+        desired: "running",
+        status: "running",
+        pids: [1002],
+        startedAt: new Date().toISOString(),
+        notified: false,
+        lastOutput: "",
+      }],
+    }),
+  );
+  const requests: unknown[] = [];
+  const registry = new ProcessRegistry({
+    stateRoot,
+    mountRoot,
+    processControlPath: "",
+    toolRunnerPath: "",
+    controlProcesses: async (_identity, request) => {
+      requests.push(request);
+    },
+  });
+  await registry.load();
+  assert.equal(await registry.kill(identity.path, "job-1", new Map([[identity.path, identity]])), true);
+  assert.deepEqual(requests, [{ action: "kill", pids: [1002] }]);
+  assert.equal(registry.list(identity.path)[0]?.desired, "stopped");
+});
+
+test("restore restarts desired-running jobs after mount", async () => {
+  const root = await mkdtemp(join(tmpdir(), "raf-process-restore-"));
+  const stateRoot = join(root, "state");
+  const mountRoot = join(root, "mount");
+  const agentDir = join(mountRoot, "agents", identity.path);
+  await mkdir(join(stateRoot, ".raf"), { recursive: true });
+  await mkdir(agentDir, { recursive: true });
+  await writeFile(
+    join(stateRoot, ".raf", "processes.json"),
+    JSON.stringify({
+      records: [{
+        id: "job-restore",
+        agentId: identity.path,
+        command: "python worker.py",
+        cwd: agentDir,
+        desired: "running",
+        status: "running",
+        pids: [],
+        startedAt: new Date().toISOString(),
+        notified: false,
+        lastOutput: "",
+      }],
+    }),
+  );
+  let restarted = "";
+  const registry = new ProcessRegistry({
+    stateRoot,
+    mountRoot,
+    processControlPath: "",
+    toolRunnerPath: "",
+    restartBash: async (_identity, command) => {
+      restarted = command;
+    },
+    scanProcesses: async () => [{ pid: 1004, command: "python worker.py" }],
+  });
+  await registry.load();
+  await registry.restore(new Map([[identity.path, identity]]));
+  assert.equal(restarted, "python worker.py");
+  assert.deepEqual(registry.list(identity.path)[0]?.pids, [1004]);
+});

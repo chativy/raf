@@ -4,8 +4,11 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { backingAgentDir, sessionDir } from "./paths.ts";
+import { killAgentProcesses } from "./process-control.ts";
 
 export async function clearAgentFiles(stateRoot: string, agentId: string): Promise<void> {
+  const uid = process.getuid?.();
+  if (uid !== undefined && uid >= 45_000 && uid <= 45_999) await killAgentProcesses();
   try {
     await clearDirectory(sessionDir(stateRoot, agentId));
   } catch (error) {

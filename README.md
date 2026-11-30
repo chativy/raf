@@ -53,6 +53,8 @@ Runtime locations:
 | `.rafstate/<mount-name>/.raf/events.jsonl` | Filesystem trigger journal. |
 | `.rafstate/<mount-name>/.raf/bridge-cursor.json` | Last committed journal offset. |
 | `.rafstate/<mount-name>/.raf/bridge.lock` | Single bridge instance lock. |
+| `.rafstate/<mount-name>/.raf/bridge.sock` | Process listing and kill control socket. |
+| `.rafstate/<mount-name>/.raf/processes.json` | Background process records and restart policy. |
 | `.rafstate/<mount-name>/.raf/sessions/` | Pi Durable JSONL session stores. |
 | `.rafstate/<mount-name>/.raf/rafd` | Built mount-controller binary for the instance. |
 | `.rafstate/<mount-name>/.raf/daemon.json` | Daemon PID, mount path, start time, and log path. |
@@ -99,6 +101,13 @@ Mount control commands:
 ./raf mount ./mount-a
 ./raf list
 ./raf unmount ./mount-a
+```
+
+Background process commands:
+
+```bash
+./raf ps ./mount-a
+./raf kill agent-001 <job-id> ./mount-a
 ```
 
 Run `npm link` once to expose the command as `raf` instead of `./raf`.
@@ -472,6 +481,13 @@ The bridge tails committed events in one process and owns a Durable runtime per
 agent. Coding tool calls run in temporary `raf-exec` processes under the calling
 agent UID. Runtimes use JSONL Durable storage under
 `<state-root>/.raf/sessions/`.
+
+After each bash call, service processes that remain under the agent execution
+UID are recorded in `.raf/processes.json`. The bridge monitors them and appends a
+message to the agent's `input` when a job exits, including normal exits, with
+the command and last retained output. `raf kill <agent> <job-id>` marks a job
+stopped so it does not restart after remount. Unmount terminates recorded jobs;
+the next mount restarts jobs whose desired state is still `running`.
 
 Supported provider names are currently `openai` and `anthropic`. The Anthropic
 provider also accepts an Anthropic-compatible gateway:

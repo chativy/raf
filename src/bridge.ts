@@ -1,6 +1,8 @@
 // The bridge owns all agent runtimes in one process and routes tool work through short-lived helpers.
-import { access, mkdir, open, readFile, stat, unlink } from "node:fs/promises";
+import { access, chmod, mkdir, open, readFile, stat, unlink } from "node:fs/promises";
+import { createServer, type Server } from "node:net";
 import { join, resolve } from "node:path";
+import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai/providers/faux";
@@ -11,6 +13,7 @@ import { JournalTail } from "./journal.ts";
 import { createProductionModels, resolveModelConfig } from "./models.ts";
 import { backingAgentDir, inquiryDataPath, mountedAgentDir, sessionDir } from "./paths.ts";
 import type { AgentConfig, AgentIdentity, JournalEvent } from "./protocol.ts";
+import { ProcessRegistry } from "./process-registry.ts";
 import { ensureSessionAccess } from "./session-access.ts";
 import { StateFiles } from "./state-files.ts";
 
@@ -41,7 +44,12 @@ export class Bridge {
   readonly #agents = new Map<string, AgentRuntime>();
   readonly #opening = new Map<string, Promise<AgentRuntime>>();
   readonly #operations = new Set<Promise<void>>();
+  readonly #identities = new Map<string, AgentIdentity>();
   readonly #lockPath: string;
+  readonly #controlPath: string;
+  #processes: ProcessRegistry | undefined;
+  #controlServer: Server | undefined;
+  #monitor: NodeJS.Timeout | undefined;
   #stopped = false;
 
   constructor(options: BridgeOptions) {
@@ -51,11 +59,33 @@ export class Bridge {
       join(options.stateRoot, ".raf", "bridge-cursor.json"),
     );
     this.#lockPath = join(options.stateRoot, ".raf", "bridge.lock");
+    this.#controlPath = join(options.stateRoot, ".raf", "bridge.sock");
   }
 
   async run(): Promise<void> {
     await this.#acquireLock();
     try {
+      for (const identity of await loadIdentities(this.#options.stateRoot)) {
+        this.#identities.set(identity.path, identity);
+      }
+      const execPath = await this.#helperPath();
+      const nodePath = await helperNodePath();
+      this.#processes = new ProcessRegistry({
+        stateRoot: this.#options.stateRoot,
+        mountRoot: this.#options.mountRoot,
+        ...(execPath === undefined ? {} : { execPath }),
+        ...(execPath === undefined ? {} : { nodePath }),
+        processControlPath: fileURLToPath(new URL("./process-control.ts", import.meta.url)),
+        toolRunnerPath: fileURLToPath(new URL("./tool-runner.ts", import.meta.url)),
+      });
+      await this.#processes.load();
+      await this.#processes.restore(this.#identities);
+      await this.#startControlServer();
+      this.#monitor = setInterval(() => {
+        void this.#processes?.monitor(this.#identities).catch((error: unknown) => {
+          process.stderr.write(`[bridge] process monitor: ${errorText(error)}\n`);
+        });
+      }, 1_000);
       await this.#recoverActiveAgents();
       while (!this.#stopped) {
         const batch = await this.#tail.read();
@@ -71,7 +101,13 @@ export class Bridge {
 
   async stop(): Promise<void> {
     this.#stopped = true;
+    if (this.#monitor !== undefined) clearInterval(this.#monitor);
+    if (this.#controlServer !== undefined) {
+      this.#controlServer.close();
+      await unlink(this.#controlPath).catch(() => {});
+    }
     await Promise.allSettled([...this.#operations]);
+    await this.#processes?.stopAll(this.#identities).catch(() => {});
     await Promise.allSettled([...this.#agents.values()].map((runtime) => runtime.agent.close()));
     this.#agents.clear();
   }
@@ -123,6 +159,7 @@ export class Bridge {
 
   async #openAgent(agentId: string): Promise<AgentRuntime> {
     const identity = await readIdentity(this.#options.stateRoot, agentId);
+    this.#identities.set(agentId, identity);
     const agentDir = mountedAgentDir(this.#options.mountRoot, agentId);
     const directory = await directoryIdentity(agentDir);
     await prepareSession(this.#options.stateRoot, agentId);
@@ -157,6 +194,13 @@ export class Bridge {
         ...(execPath === undefined
           ? {}
           : { workerPath: fileURLToPath(new URL("./tool-runner.ts", import.meta.url)) }),
+        ...(this.#processes === undefined
+          ? {}
+          : {
+              onBashCompleted: async (command: string, output: string) => {
+                await this.#processes?.registerBash(identity, command, join(agentDir, "work"), output);
+              },
+            }),
       }),
       envFactory: () => undefined,
     });
@@ -176,6 +220,45 @@ export class Bridge {
       return undefined;
     }
     return INSTALLED_HELPER;
+  }
+
+  async #startControlServer(): Promise<void> {
+    await unlink(this.#controlPath).catch(() => {});
+    const server = createServer((socket) => {
+      createInterface({ input: socket }).on("line", (line) => {
+        void this.#controlRequest(line)
+          .then((response) => socket.write(`${JSON.stringify(response)}\n`))
+          .catch((error: unknown) => socket.write(`${JSON.stringify({ error: errorText(error) })}\n`))
+          .finally(() => socket.end());
+      });
+    });
+    await new Promise<void>((resolveListen, reject) => {
+      server.once("error", reject);
+      server.listen(this.#controlPath, resolveListen);
+    });
+    await chmod(this.#controlPath, 0o600);
+    this.#controlServer = server;
+  }
+
+  async #controlRequest(line: string): Promise<unknown> {
+    const request = JSON.parse(line) as {
+      readonly action?: unknown;
+      readonly agentId?: unknown;
+      readonly jobId?: unknown;
+    };
+    if (request.action === "ps") {
+      return { processes: this.#processes?.list() ?? [] };
+    }
+    if (
+      request.action === "kill" &&
+      typeof request.agentId === "string" &&
+      typeof request.jobId === "string" &&
+      this.#processes !== undefined
+    ) {
+      const killed = await this.#processes.kill(request.agentId, request.jobId, this.#identities);
+      return { killed };
+    }
+    throw new Error("invalid bridge control request");
   }
 
   async #recoverActiveAgents(): Promise<void> {
@@ -288,6 +371,18 @@ async function readConfig(agentDir: string): Promise<AgentConfig> {
     throw error;
   });
   return JSON.parse(text) as AgentConfig;
+}
+
+async function loadIdentities(stateRoot: string): Promise<readonly AgentIdentity[]> {
+  try {
+    const value = JSON.parse(
+      await readFile(join(stateRoot, ".raf", "identities.json"), "utf8"),
+    ) as { readonly records?: readonly AgentIdentity[] };
+    return value.records ?? [];
+  } catch (error) {
+    if (isMissing(error)) return [];
+    throw error;
+  }
 }
 
 async function directoryIdentity(path: string): Promise<AgentDirectoryIdentity> {
