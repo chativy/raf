@@ -32,6 +32,8 @@ Implemented:
 - `input` append-only newline message file
 - `cancel` write-close virtual control for active agents
 - `.template` bootstrap and template-provided `config.json`
+- user-level, mount-level, and agent-level system instructions
+- user-level, mount-level, and agent-level skill discovery
 - status records and live nested `by-status/` views
 - privileged `raf-exec` launcher for agent UIDs
 - single Pi Durable bridge process with in-memory runtimes for all agents
@@ -58,6 +60,7 @@ Runtime locations:
 | Path | Contents |
 | --- | --- |
 | `mount/agents/` | Canonical agent filesystem namespace. |
+| `mount/skills/` | Mount-level skills writable by the mount creator. |
 | `mount/by-status/` | Read-only virtual status view. |
 | `.rafstate/<mount-name>/agents/` | Persistent agent backing directories for that mount. |
 | `.rafstate/<mount-name>/.raf/mount.json` | Canonical mount path bound to the state instance. |
@@ -68,6 +71,7 @@ Runtime locations:
 | `.rafstate/<mount-name>/.raf/bridge.sock` | Process listing and kill control socket. |
 | `.rafstate/<mount-name>/.raf/processes.json` | Background process records and restart policy. |
 | `.rafstate/<mount-name>/.raf/system.md` | Backing file for the mount-level system prompt. |
+| `.rafstate/<mount-name>/.raf/skills/` | Backing store for mount-level skills. |
 | `.rafstate/<mount-name>/.raf/sessions/` | Pi Durable JSONL session stores. |
 | `.rafstate/<mount-name>/.raf/rafd` | Built mount-controller binary for the instance. |
 | `.rafstate/<mount-name>/.raf/daemon.json` | Daemon PID, mount path, start time, and log path. |
@@ -383,7 +387,7 @@ with a direct write or atomic rename are picked up on the next agent view access
 | --- | --- | --- | --- |
 | `version` | `1` | `1` | Only config schema version 1 is supported. |
 | `mode` | `"one-shot"`, `"interactive"` | `"one-shot"` | Both modes currently use the same prompt/input event model. |
-| `skills` | `"all"`, `"agent-only"`, `"system-only"` | `"all"` | Selects system skills, agent skills, or both. |
+| `skills` | `"all"`, `"agent-only"`, `"system-only"` | `"all"` | Selects system and mount skills, agent skills, or all sources. |
 | `maxTurns` | Integer `>= 0` | `0` | Validated and retained for the future turn limit; the current runtime does not forward it to Durable yet. |
 | `tools` | Unique non-empty strings | `["shell", "read", "image", "write"]` | Parsed and validated; the current runtime installs helper-backed coding tools. |
 | `model.provider` | `"openai"`, `"anthropic"` | `RAF_MODEL_PROVIDER`, otherwise `"anthropic"` when `ANTHROPIC_MODEL` is set, else `"openai"` | Selects the installed provider. |
@@ -425,13 +429,14 @@ auth:     model.authToken -> model.apiKey -> ambient credentials
 
 ### Skills
 
-Skill discovery uses both system and agent sources by default.
+Skill discovery uses system, mount, and agent sources by default.
 
 | Source | Location |
 | --- | --- |
 | Bundled | `<RAF installation>/skills` |
 | System | `~/.pi/skills` |
 | System | Each directory in `RAF_SYSTEM_SKILLS` |
+| Mount | `<mount>/skills` |
 | Agent | `<agent>/skills` |
 
 `RAF_SYSTEM_SKILLS` uses the platform path separator, which is `:` on macOS:
@@ -452,14 +457,33 @@ The `skills` config field controls which sources are visible:
 
 | Value | Behavior |
 | --- | --- |
-| `"all"` | System and agent skills. This is the default. |
-| `"system-only"` | System skills only. |
+| `"all"` | System, mount, and agent skills. This is the default. |
+| `"system-only"` | System and mount skills only. |
 | `"agent-only"` | Agent skills only. |
 
 Skills are files named `SKILL.md`. Frontmatter `name` and `description` are
-shown in the agent prompt with `[system]` or `[agent]` and the source path. The
-agent reads a matching skill through the normal `read` tool. Reading an
-advertised system skill outside the agent directory is explicitly allowed.
+shown in the agent prompt with `[system]`, `[mount]`, or `[agent]` and the
+source path. The agent reads a matching skill through the normal `read` tool.
+Reading an advertised system or mount skill outside the agent directory is
+explicitly allowed.
+
+The mount creator can add skills shared by every agent in that mount:
+
+```bash
+mkdir -p mount/skills/release-check
+cat > mount/skills/release-check/SKILL.md <<'EOF'
+---
+name: release-check
+description: Validate RAF release artifacts.
+---
+
+Run the documented checks before publishing a release.
+EOF
+```
+
+Agents can read mount skills but cannot modify them. Skill discovery runs when
+an agent runtime opens; restart the bridge or agent runtime to advertise newly
+added mount skills.
 
 The fullset template includes an example agent skill:
 

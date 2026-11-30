@@ -1,4 +1,4 @@
-// Root exposes the canonical agents tree, mount prompt, and read-only status view.
+// Root exposes agents, mount skills, the mount prompt, and the read-only status view.
 package mountfs
 
 import (
@@ -15,6 +15,7 @@ type rootNode struct {
 	fs.Inode
 	agentsOps  fs.InodeEmbedder
 	agentsRoot *fs.Inode
+	skillsOps  fs.InodeEmbedder
 	control    *controller
 }
 
@@ -22,6 +23,15 @@ func (n *rootNode) OnAdd(ctx context.Context) {
 	agentsInode := n.NewPersistentInode(ctx, n.agentsOps, fs.StableAttr{Mode: syscall.S_IFDIR})
 	n.agentsRoot = agentsInode
 	n.AddChild("agents", agentsInode, true)
+
+	if n.skillsOps != nil {
+		skillsInode := n.NewPersistentInode(
+			ctx,
+			n.skillsOps,
+			fs.StableAttr{Mode: syscall.S_IFDIR},
+		)
+		n.AddChild(mountSkillsDirName, skillsInode, true)
+	}
 
 	systemPrompt := &systemPromptNode{
 		path:    mountSystemPromptPath(filepath.Dir(n.control.agentsRoot)),
@@ -39,7 +49,12 @@ func (n *rootNode) OnAdd(ctx context.Context) {
 	n.AddChild("by-status", statusInode, true)
 }
 
-func newRoot(stateRoot string, agents fs.InodeEmbedder, control *controller) *rootNode {
+func newRoot(
+	stateRoot string,
+	agents fs.InodeEmbedder,
+	control *controller,
+	mountSkills ...fs.InodeEmbedder,
+) *rootNode {
 	root := &rootNode{
 		control: control,
 	}
@@ -48,6 +63,24 @@ func newRoot(stateRoot string, agents fs.InodeEmbedder, control *controller) *ro
 		control:      control,
 	}
 	root.agentsOps = agentsNode
+	if len(mountSkills) > 0 {
+		skillsNode := &mountSkillsNode{
+			LoopbackNode: mountSkills[0].(*fs.LoopbackNode),
+			control:      control,
+		}
+		skillsNode.RootData.NewNode = func(
+			rootData *fs.LoopbackRoot,
+			_ *fs.Inode,
+			_ string,
+			_ *syscall.Stat_t,
+		) fs.InodeEmbedder {
+			return &mountSkillsNode{
+				LoopbackNode: &fs.LoopbackNode{RootData: rootData},
+				control:      control,
+			}
+		}
+		root.skillsOps = skillsNode
+	}
 	loopback := agentsNode.RootData
 	loopback.NewNode = func(rootData *fs.LoopbackRoot, parent *fs.Inode, name string, stat *syscall.Stat_t) fs.InodeEmbedder {
 		relative := ""

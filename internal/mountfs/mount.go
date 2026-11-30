@@ -49,6 +49,9 @@ func Mount(stateRoot, mountpoint string) (*Mounted, error) {
 	if err := ensureMountSystemPrompt(absoluteRoot); err != nil {
 		return nil, fmt.Errorf("prepare mount system prompt: %w", err)
 	}
+	if err := ensureMountSkills(absoluteRoot); err != nil {
+		return nil, fmt.Errorf("prepare mount skills: %w", err)
+	}
 	if err := os.MkdirAll(absoluteMount, 0o755); err != nil {
 		return nil, fmt.Errorf("create mount point: %w", err)
 	}
@@ -61,6 +64,11 @@ func Mount(stateRoot, mountpoint string) (*Mounted, error) {
 	if err != nil {
 		journal.Close()
 		return nil, fmt.Errorf("open agents root: %w", err)
+	}
+	skills, err := fs.NewLoopbackRoot(mountSkillsPath(absoluteRoot))
+	if err != nil {
+		journal.Close()
+		return nil, fmt.Errorf("open mount skills root: %w", err)
 	}
 	identities, err := identity.Open(absoluteRoot, uint32(os.Getuid()))
 	if err != nil {
@@ -91,7 +99,7 @@ func Mount(stateRoot, mountpoint string) (*Mounted, error) {
 		return nil, err
 	}
 	control.initializeInputStreams()
-	root := newRoot(absoluteRoot, agents, control)
+	root := newRoot(absoluteRoot, agents, control, skills)
 
 	timeout := time.Duration(0)
 	if !fskit.Available() {

@@ -1,6 +1,6 @@
 ---
 name: raf-usage
-description: Explain or operate Reactive Agent Filesystem (RAF) mounts, agents, control files, statuses, TUI, subagents, and background processes.
+description: Explain or operate Reactive Agent Filesystem (RAF) mounts, prompts, skills, agents, control files, statuses, TUI, subagents, and background processes.
 ---
 
 # RAF Usage
@@ -9,6 +9,8 @@ RAF exposes Pi Durable agents as directories under a macFUSE mount.
 
 ```text
 mount/
+├── system.md
+├── skills/<mount-skill>/SKILL.md
 ├── agents/<agent>/
 │   ├── config.json
 │   ├── prompt
@@ -37,6 +39,15 @@ raf tui
 `raf ps` hides exited background jobs. Use `--all` or `--exited` when needed.
 Run `raf tui` from an agent directory to connect directly, or elsewhere to
 choose an agent interactively.
+
+## Mount instructions and skills
+
+`system.md` applies instructions to every agent in that mount. The mount
+creator may also add skills under `skills/`; every agent can read them. Changes
+to `system.md` apply from the next model request. Newly added skills are
+advertised when an agent runtime opens.
+
+User-level instructions apply to every mount from `~/.raf/system.md`.
 
 ## Agent status
 

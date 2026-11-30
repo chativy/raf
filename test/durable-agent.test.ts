@@ -230,8 +230,13 @@ test("user and mount system prompts are composed after the RAF instructions", as
   await mkdir(sessionDir(stateRoot, agentId), { recursive: true });
   await mkdir(dirname(userPromptPath), { recursive: true });
   await mkdir(dirname(mountSystemPromptPath(stateRoot)), { recursive: true });
+  await mkdir(join(mountRoot, "skills", "mount-helper"), { recursive: true });
   await writeFile(userPromptPath, "User-level instruction.\n");
   await writeFile(mountSystemPromptPath(stateRoot), "Mount-level instruction.\n");
+  await writeFile(
+    join(mountRoot, "skills", "mount-helper", "SKILL.md"),
+    "---\nname: mount-helper\ndescription: Mount-specific workflow.\n---\n",
+  );
 
   let systemPrompt = "";
   const faux = fauxProvider();
@@ -276,9 +281,11 @@ test("user and mount system prompts are composed after the RAF instructions", as
   const builtIn = systemPrompt.indexOf(`filesystem agent ${agentId}`);
   const user = systemPrompt.indexOf("User-level instruction.");
   const mount = systemPrompt.indexOf("Mount-level instruction.");
+  const skill = systemPrompt.indexOf("[mount] mount-helper");
   assert(builtIn >= 0);
   assert(user > builtIn);
   assert(mount > user);
+  assert(skill > mount);
 });
 
 test("an inquiry answer wakes the parked Durable tool", async () => {

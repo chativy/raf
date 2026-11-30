@@ -4,9 +4,10 @@ import { homedir } from "node:os";
 import { basename, delimiter, join, relative, sep } from "node:path";
 
 export type SkillsMode = "all" | "agent-only" | "system-only";
+export type SkillSource = "system" | "mount" | "agent";
 
 export type AgentSkill = {
-  readonly source: "system" | "agent";
+  readonly source: SkillSource;
   readonly name: string;
   readonly description: string;
   readonly path: string;
@@ -19,11 +20,15 @@ export async function discoverSkills(
   agentDir: string,
   mode: SkillsMode = "all",
   systemRoots: readonly string[] = defaultSystemSkillRoots(),
+  mountRoots: readonly string[] = [],
 ): Promise<readonly AgentSkill[]> {
   const skills: AgentSkill[] = [];
   if (mode === "all" || mode === "system-only") {
     for (const root of systemRoots) {
       await walkSkills(root, (path) => path, "system", false, 0, skills);
+    }
+    for (const root of mountRoots) {
+      await walkSkills(root, (path) => path, "mount", false, 0, skills);
     }
   }
   if (mode === "all" || mode === "agent-only") {
@@ -38,7 +43,7 @@ export async function discoverSkills(
   }
   return skills.sort(
     (left, right) =>
-      left.source.localeCompare(right.source) ||
+      sourceOrder(left.source) - sourceOrder(right.source) ||
       left.name.localeCompare(right.name) ||
       left.path.localeCompare(right.path),
   );
@@ -47,7 +52,7 @@ export async function discoverSkills(
 export function skillPrompt(skills: readonly AgentSkill[]): string {
   return [
     "Available skills. When a task matches a skill, read its SKILL.md with the read tool before acting.",
-    "System skill paths may be outside the agent directory; reading an advertised system SKILL.md is allowed.",
+    "System and mount skill paths may be outside the agent directory; reading an advertised skill is allowed.",
     ...skills.map(
       (skill) => `- [${skill.source}] ${skill.name}: ${skill.description} (read ${skill.path})`,
     ),
@@ -57,7 +62,7 @@ export function skillPrompt(skills: readonly AgentSkill[]): string {
 async function walkSkills(
   directory: string,
   displayPath: (path: string) => string,
-  source: "system" | "agent",
+  source: SkillSource,
   skipHidden: boolean,
   depth: number,
   skills: AgentSkill[],
@@ -97,6 +102,17 @@ async function walkSkills(
       ),
       path: displayPath(path),
     });
+  }
+}
+
+function sourceOrder(source: SkillSource): number {
+  switch (source) {
+    case "system":
+      return 0;
+    case "mount":
+      return 1;
+    case "agent":
+      return 2;
   }
 }
 

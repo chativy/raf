@@ -167,7 +167,12 @@ export class DurableAgent {
     const systemSkillRoots = options.extraSystemSkillRoots === undefined
       ? undefined
       : [...defaultSystemSkillRoots(), ...options.extraSystemSkillRoots];
-    const skills = await discoverSkills(agentDir, options.config.skills ?? "all", systemSkillRoots);
+    const skills = await discoverSkills(
+      agentDir,
+      options.config.skills ?? "all",
+      systemSkillRoots,
+      [join(options.mountRoot, "skills")],
+    );
     const userSystemPromptPath =
       options.userSystemPromptPath ?? join(homedir(), ".raf", "system.md");
     const mountSystemPromptFile = mountSystemPromptPath(options.stateRoot);
@@ -181,7 +186,7 @@ export class DurableAgent {
             "raf",
             () =>
               `You are executing filesystem agent ${options.agentId}. Work only inside the provided working directory. ` +
-              "Reading advertised system skill files outside it is allowed. " +
+              "Reading advertised system or mount skill files outside it is allowed. " +
               "Use ask_user when a human decision is required.",
             { tag: false },
           ),
