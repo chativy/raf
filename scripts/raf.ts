@@ -181,7 +181,14 @@ async function ensureExecutionHelper(): Promise<void> {
     // Install the bundled helper through sudo before the first mount.
   }
   const extension = import.meta.url.endsWith(".ts") ? ".ts" : ".js";
-  process.stdout.write("RAF execution helper is not installed; requesting sudo once.\n");
+  process.stdout.write(
+    [
+      "RAF needs a one-time privileged helper to run agent tools under each agent's isolated UID.",
+      "Without this helper, RAF cannot enforce per-agent process and filesystem permissions, so mount will not continue.",
+      "Enter your macOS password when sudo prompts.",
+      "",
+    ].join("\n"),
+  );
   try {
     execFileSync(
       "sudo",
@@ -194,7 +201,9 @@ async function ensureExecutionHelper(): Promise<void> {
       { cwd: repositoryRoot, stdio: "inherit" },
     );
   } catch {
-    throw new Error("failed to install the RAF helper; run: sudo raf install-helper");
+    throw new Error(
+      "RAF did not mount because helper installation was canceled or failed; run: sudo raf install-helper",
+    );
   }
 }
 

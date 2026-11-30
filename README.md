@@ -86,7 +86,13 @@ npm install -g ./chativy-raf-0.1.0.tgz
 
 The package includes universal macOS arm64/amd64 `rafd` and `raf-exec`
 binaries. The root-owned setuid helper is installed automatically through a
-single sudo prompt on the first `raf mount`. To preinstall it manually:
+single sudo prompt on the first `raf mount`.
+
+The prompt runs before mounting because this helper drops each tool invocation
+to the owning agent's isolated UID. Without it, RAF cannot enforce per-agent
+filesystem and process permissions and will not mount.
+
+To preinstall the helper manually:
 
 ```bash
 sudo raf install-helper
