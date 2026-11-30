@@ -9,4 +9,7 @@ while [ -L "$self" ]; do
   esac
 done
 directory=$(cd -P "$(dirname "$self")" && pwd)
-exec node --experimental-strip-types "$directory/scripts/raf.ts" "$@"
+if [ -f "$directory/scripts/raf.ts" ]; then
+  exec node --experimental-strip-types "$directory/scripts/raf.ts" "$@"
+fi
+exec node "$directory/dist/scripts/raf.js" "$@"

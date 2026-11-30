@@ -1,6 +1,7 @@
+#!/usr/bin/env node
 // Public RAF mount controller CLI.
-import { execFile, spawn } from "node:child_process";
-import { access, mkdir, open, readFile, realpath, unlink } from "node:fs/promises";
+import { execFile, execFileSync, spawn } from "node:child_process";
+import { access, chmod, copyFile, mkdir, open, readFile, realpath, unlink } from "node:fs/promises";
 import { connect } from "node:net";
 import { basename, dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -18,14 +19,28 @@ import {
   writeDaemonMetadata,
 } from "./mount-instance.ts";
 
-if (process.geteuid?.() === 0) {
-  reportError(new Error("Do not run RAF with sudo"));
-  process.exit(1);
-}
+type BridgeControlResponse = {
+  readonly processes?: ReadonlyArray<{
+    readonly agentId: string;
+    readonly id: string;
+    readonly status: string;
+    readonly pids: readonly number[];
+    readonly command: string;
+  }>;
+  readonly killed?: boolean;
+};
 
 const { values, positionals } = parseCLI();
 const command = positionals[0];
-const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+if (process.geteuid?.() === 0 && command !== "install-helper") {
+  reportError(new Error("Do not run RAF with sudo"));
+  process.exit(1);
+}
+const moduleDirectory = dirname(fileURLToPath(import.meta.url));
+const repositoryRoot = resolve(
+  moduleDirectory,
+  import.meta.url.endsWith(".js") && basename(dirname(moduleDirectory)) === "dist" ? "../.." : "..",
+);
 const allowedPositionals = command === "kill" ? 4 : command === "mount" || command === "unmount" || command === "ps" ? 2 : 1;
 if (positionals.length > allowedPositionals) {
   reportError(new Error(`unexpected arguments: ${positionals.slice(allowedPositionals).join(" ")}`));
@@ -70,6 +85,9 @@ try {
     case "tui":
       await runAgentChat(resolve(values["agent-dir"]), values.print);
       break;
+    case "install-helper":
+      await installHelper();
+      break;
     case "help":
     case undefined:
       printHelp();
@@ -90,8 +108,16 @@ async function mount(): Promise<void> {
   const rafdPath = join(stateRoot, ".raf", "rafd");
   const logPath = join(stateRoot, ".raf", "daemon.log");
   const bridgeLock = join(stateRoot, ".raf", "bridge.lock");
-  const run = promisify(execFile);
-  await run("go", ["build", "-o", rafdPath, "./cmd/rafd"], { cwd: repositoryRoot });
+  const bridgeScript = await runtimePath("dist/src/main.js", "src/main.ts");
+  const deleteScript = await runtimePath("dist/src/delete-agent.js", "src/delete-agent.ts");
+  try {
+    await copyFile(join(repositoryRoot, "native", "darwin", "rafd"), rafdPath);
+    await chmod(rafdPath, 0o755);
+  } catch {
+    await promisify(execFile)("go", ["build", "-o", rafdPath, "./cmd/rafd"], {
+      cwd: repositoryRoot,
+    });
+  }
 
   const log = await open(logPath, "a", 0o600);
   const daemon = spawn(rafdPath, ["mount", stateRoot, preparedMount], {
@@ -101,9 +127,9 @@ async function mount(): Promise<void> {
     env: {
       ...process.env,
       RAF_BRIDGE_NODE: process.execPath,
-      RAF_BRIDGE_SCRIPT: join(repositoryRoot, "src", "main.ts"),
+      RAF_BRIDGE_SCRIPT: bridgeScript,
       RAF_DELETE_NODE: await helperNodePath(),
-      RAF_DELETE_SCRIPT: join(repositoryRoot, "src", "delete-agent.ts"),
+      RAF_DELETE_SCRIPT: deleteScript,
       RAF_BRIDGE_POLL_MS: values["poll-ms"],
       ...(values.exec === undefined ? {} : { RAF_BRIDGE_EXEC: resolve(values.exec) }),
     },
@@ -132,6 +158,32 @@ async function mount(): Promise<void> {
     throw error;
   }
   process.stdout.write(`mounted ${preparedMount}\nstate ${stateRoot}\nlog ${logPath}\n`);
+}
+
+async function runtimePath(compiled: string, source: string): Promise<string> {
+  const compiledPath = join(repositoryRoot, compiled);
+  try {
+    await access(compiledPath);
+    return compiledPath;
+  } catch {
+    return join(repositoryRoot, source);
+  }
+}
+
+async function installHelper(): Promise<void> {
+  if (process.geteuid?.() !== 0) {
+    throw new Error("run this command with sudo: sudo raf install-helper");
+  }
+  const extension = import.meta.url.endsWith(".ts") ? ".ts" : ".js";
+  const script = fileURLToPath(new URL(`./install-helper${extension}`, import.meta.url));
+  execFileSync(
+    process.execPath,
+    [
+      ...(extension === ".ts" ? ["--experimental-strip-types"] : []),
+      script,
+    ],
+    { cwd: repositoryRoot, stdio: "inherit" },
+  );
 }
 
 async function helperNodePath(): Promise<string> {
@@ -212,8 +264,9 @@ async function ps(all: boolean, exitedOnly: boolean, allMounts: boolean): Promis
   const visible = processes.filter((process) =>
     all ? true : exitedOnly ? process.status === "exited" : process.status !== "exited"
   );
+  const header = ["AGENT", "JOB", "STATUS", "PIDS", "COMMAND"];
   const rows = [
-    ["AGENT", "JOB", "STATUS", "PIDS", "COMMAND"],
+    header,
     ...visible.map((process) => [
       process.agentId,
       process.id.split("-")[0] ?? process.id,
@@ -222,7 +275,7 @@ async function ps(all: boolean, exitedOnly: boolean, allMounts: boolean): Promis
       process.command.split(/\s*\n\s*/).join(" ; "),
     ]),
   ];
-  const widths = rows[0].map((_, index) =>
+  const widths = header.map((_, index) =>
     Math.max(...rows.map((row) => row[index]?.length ?? 0)),
   );
   process.stdout.write(`${rows.map((row) => formatColumns(row, widths)).join("\n")}\n`);
@@ -237,16 +290,7 @@ async function kill(agentId: string | undefined, jobId: string | undefined): Pro
   process.stdout.write(`killed ${agentId}/${jobId}\n`);
 }
 
-async function bridgeControl(targetMountRoot: string, request: unknown): Promise<{
-  readonly processes?: ReadonlyArray<{
-    readonly agentId: string;
-    readonly id: string;
-    readonly status: string;
-    readonly pids: readonly number[];
-    readonly command: string;
-  }>;
-  readonly killed?: boolean;
-}> {
+async function bridgeControl(targetMountRoot: string, request: unknown): Promise<BridgeControlResponse> {
   const canonical = await canonicalPath(targetMountRoot);
   const stateRoot = stateRootForMount(canonical);
   const socketPath = join(stateRoot, ".raf", "bridge.sock");
@@ -267,7 +311,7 @@ async function bridgeControl(targetMountRoot: string, request: unknown): Promise
       settled = true;
       socket.end();
       try {
-        const response = JSON.parse(line) as { readonly error?: unknown };
+        const response = JSON.parse(line) as BridgeControlResponse & { readonly error?: unknown };
         if (typeof response.error === "string") reject(new Error(response.error));
         else resolveResponse(response);
       } catch (error) {
@@ -327,6 +371,7 @@ function printHelp(): void {
       "  raf ps [mountpoint]\n" +
       "  raf kill <agent> <job-id> [mountpoint]\n" +
       "  raf tui [--agent-dir <dir>]\n\n" +
+      "  sudo raf install-helper\n\n" +
       "Options:\n" +
       "  --mount-root <dir>  Mountpoint alternative to the positional form\n" +
       "  --agent-dir <dir>   Agent directory for tui (default .)\n" +

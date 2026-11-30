@@ -70,13 +70,14 @@ export class Bridge {
       }
       const execPath = await this.#helperPath();
       const nodePath = await helperNodePath();
+      const extension = import.meta.url.endsWith(".ts") ? ".ts" : ".js";
       this.#processes = new ProcessRegistry({
         stateRoot: this.#options.stateRoot,
         mountRoot: this.#options.mountRoot,
         ...(execPath === undefined ? {} : { execPath }),
         ...(execPath === undefined ? {} : { nodePath }),
-        processControlPath: fileURLToPath(new URL("./process-control.ts", import.meta.url)),
-        toolRunnerPath: fileURLToPath(new URL("./tool-runner.ts", import.meta.url)),
+        processControlPath: fileURLToPath(new URL(`./process-control${extension}`, import.meta.url)),
+        toolRunnerPath: fileURLToPath(new URL(`./tool-runner${extension}`, import.meta.url)),
       });
       await this.#processes.load();
       await this.#processes.restore(this.#identities);
@@ -193,7 +194,11 @@ export class Bridge {
         ...(execPath === undefined ? {} : { nodePath: await helperNodePath() }),
         ...(execPath === undefined
           ? {}
-          : { workerPath: fileURLToPath(new URL("./tool-runner.ts", import.meta.url)) }),
+          : {
+              workerPath: fileURLToPath(
+                new URL(`./tool-runner${import.meta.url.endsWith(".ts") ? ".ts" : ".js"}`, import.meta.url),
+              ),
+            }),
         ...(this.#processes === undefined
           ? {}
           : {

@@ -19,6 +19,7 @@ export async function ensureSessionAccess(options: SessionAccessOptions): Promis
   if (options.execPath === undefined || options.nodePath === undefined) {
     throw new Error(`session directory is not accessible: ${directory}`);
   }
+  const extension = import.meta.url.endsWith(".ts") ? ".ts" : ".js";
   await runAgentHelper(
     {
       stateRoot: options.stateRoot,
@@ -26,7 +27,7 @@ export async function ensureSessionAccess(options: SessionAccessOptions): Promis
       agentId: options.agentId,
       execPath: options.execPath,
       nodePath: options.nodePath,
-      workerPath: fileURLToPath(new URL("./session-acl.ts", import.meta.url)),
+      workerPath: fileURLToPath(new URL(`./session-acl${extension}`, import.meta.url)),
       cwd: mountedAgentDir(options.mountRoot, options.agentId),
     },
     { directory, userName: userInfo().username },

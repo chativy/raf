@@ -65,14 +65,46 @@ Runtime locations:
 
 - macOS with macFUSE 5.3 or newer
 - FSKit file-system extension enabled in System Settings
-- Go 1.25 or newer
+- Node.js 22.19 or newer
+- Go 1.25 or newer only for development or building the package
+
+## Install
+
+Homebrew:
+
+```bash
+brew tap chativy/raf https://github.com/chativy/raf
+brew install chativy/raf/raf
+sudo raf install-helper
+```
+
+Release tarball:
+
+```bash
+curl -LO https://github.com/chativy/raf/releases/download/v0.1.0/chativy-raf-0.1.0.tgz
+npm install -g ./chativy-raf-0.1.0.tgz
+sudo raf install-helper
+```
+
+The package includes universal macOS arm64/amd64 `rafd` and `raf-exec`
+binaries. The root-owned setuid helper is installed separately because package
+managers do not install privileged execution helpers automatically.
+
+Release packaging:
+
+```bash
+npm run formula:update
+gh release create v0.1.0 chativy-raf-0.1.0.tgz
+```
+
+`formula:update` builds the release tarball, updates `Formula/raf.rb` to the
+GitHub Release URL, and refreshes its SHA-256 checksum. Publishing to the npm
+registry is optional. The repository itself can serve as a Homebrew tap.
 
 ## Start
 
 ```bash
-npm install --ignore-scripts
-sudo npm run install-helper
-direnv exec .. ./raf mount
+raf mount
 ```
 
 `raf mount` uses the mount basename as its state instance. The default `mount/`
@@ -118,7 +150,8 @@ block, and `raf kill` accepts any unique ID prefix. Outside a RAF mount, running
 `raf ps` without a mountpoint queries every discovered RAF mount; inside a mount
 it defaults to that mount.
 
-Run `npm link` once to expose the command as `raf` instead of `./raf`.
+For a source checkout, run `npm install --ignore-scripts`, `sudo ./raf
+install-helper`, and then `./raf mount`.
 
 `raf list` reads the system mount table and, for each macFUSE mountpoint,
 checks the sibling `.rafstate/<mount-name>/` directory. Matching instances are
@@ -405,7 +438,7 @@ agent UID from `.raf/identities.json` and drops privileges before starting a
 short-lived tool or session-access process.
 
 ```bash
-sudo npm run install-helper
+sudo raf install-helper
 ```
 
 FSKit currently mounts with `noowners`, so macOS `stat` may display the mount

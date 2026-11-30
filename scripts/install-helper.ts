@@ -1,21 +1,31 @@
 // Install the root-owned setuid launcher used for temporary agent execution identities.
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 if (process.geteuid?.() !== 0) {
-  throw new Error("Run this installer with sudo: sudo npm run install-helper");
+  throw new Error("Run this installer with sudo: sudo raf install-helper");
 }
 
+const moduleDirectory = dirname(fileURLToPath(import.meta.url));
+const packageRoot = resolve(
+  moduleDirectory,
+  import.meta.url.endsWith(".js") && basename(dirname(moduleDirectory)) === "dist" ? "../.." : "..",
+);
 const destination = "/usr/local/libexec/raf-exec";
 const temporary = await mkdtemp(join(tmpdir(), "raf-helper-"));
-const binary = join(temporary, "raf-exec");
+const bundled = join(packageRoot, "native", "darwin", "raf-exec");
+const binary = existsSync(bundled) ? bundled : join(temporary, "raf-exec");
 try {
-  execFileSync("go", ["build", "-o", binary, "./cmd/raf-exec"], {
-    cwd: resolve("."),
-    stdio: "inherit",
-  });
+  if (!existsSync(bundled)) {
+    execFileSync("go", ["build", "-o", binary, "./cmd/raf-exec"], {
+      cwd: packageRoot,
+      stdio: "inherit",
+    });
+  }
   execFileSync("install", ["-d", "-o", "root", "-g", "wheel", "/usr/local/libexec"], {
     stdio: "inherit",
   });

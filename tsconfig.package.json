@@ -1,0 +1,21 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "allowImportingTsExtensions": false,
+    "noEmit": false,
+    "outDir": "dist",
+    "rewriteRelativeImportExtensions": true,
+    "rootDir": ".",
+    "sourceMap": false
+  },
+  "include": [
+    "src/**/*.ts",
+    "scripts/agent-tui.ts",
+    "scripts/install-helper.ts",
+    "scripts/mount-instance.ts",
+    "scripts/mount-lifecycle.ts",
+    "scripts/raf-mounts.ts",
+    "scripts/raf.ts"
+  ],
+  "exclude": ["test/**/*.ts"]
+}
