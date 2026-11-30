@@ -1,6 +1,7 @@
 // One DurableAgent owns the Pi conversation and durable task scheduler for one filesystem agent.
 import { randomUUID } from "node:crypto";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Models } from "@earendil-works/pi-ai/models";
@@ -30,7 +31,12 @@ import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { obj, str, unknown } from "@earendil-works/pi-schema";
 import type { AgentConfig, AgentIdentity, JournalEvent } from "./protocol.ts";
 import { parseInputValue, serializeInputValue } from "./input-value.ts";
-import { inquiryDataPath, sessionDir, mountedAgentDir } from "./paths.ts";
+import {
+  inquiryDataPath,
+  mountSystemPromptPath,
+  mountedAgentDir,
+  sessionDir,
+} from "./paths.ts";
 import { resolveModelConfig } from "./models.ts";
 import { defaultSystemSkillRoots, discoverSkills, skillPrompt } from "./skills.ts";
 import { type InquiryValue, StateFiles } from "./state-files.ts";
@@ -53,6 +59,7 @@ type DurableAgentOptions = {
   readonly codingTools?: Extension;
   readonly envFactory?: (cwd: string) => ExecutionEnv | undefined;
   readonly extraSystemSkillRoots?: readonly string[];
+  readonly userSystemPromptPath?: string;
 };
 
 type InquiryState = {
@@ -161,6 +168,9 @@ export class DurableAgent {
       ? undefined
       : [...defaultSystemSkillRoots(), ...options.extraSystemSkillRoots];
     const skills = await discoverSkills(agentDir, options.config.skills ?? "all", systemSkillRoots);
+    const userSystemPromptPath =
+      options.userSystemPromptPath ?? join(homedir(), ".raf", "system.md");
+    const mountSystemPromptFile = mountSystemPromptPath(options.stateRoot);
     registry.install(options.codingTools ?? CodingTools);
     registry.install(
       defineExtension({
@@ -175,6 +185,12 @@ export class DurableAgent {
               "Use ask_user when a human decision is required.",
             { tag: false },
           ),
+          section("user-system-prompt", () => readSystemPrompt(userSystemPromptPath), {
+            tag: false,
+          }),
+          section("mount-system-prompt", () => readSystemPrompt(mountSystemPromptFile), {
+            tag: false,
+          }),
           ...(skills.length === 0
             ? []
             : [section("skills", () => skillPrompt(skills), { tag: false })]),
@@ -553,4 +569,21 @@ function assistantText(value: unknown): string | undefined {
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+async function readSystemPrompt(path: string): Promise<string | undefined> {
+  try {
+    const text = (await readFile(path, "utf8")).trim();
+    return text === "" ? undefined : text;
+  } catch (error) {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      error.code === "ENOENT"
+    ) {
+      return undefined;
+    }
+    throw error;
+  }
 }

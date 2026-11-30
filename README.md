@@ -67,6 +67,7 @@ Runtime locations:
 | `.rafstate/<mount-name>/.raf/bridge.lock` | Single bridge instance lock. |
 | `.rafstate/<mount-name>/.raf/bridge.sock` | Process listing and kill control socket. |
 | `.rafstate/<mount-name>/.raf/processes.json` | Background process records and restart policy. |
+| `.rafstate/<mount-name>/.raf/system.md` | Backing file for the mount-level system prompt. |
 | `.rafstate/<mount-name>/.raf/sessions/` | Pi Durable JSONL session stores. |
 | `.rafstate/<mount-name>/.raf/rafd` | Built mount-controller binary for the instance. |
 | `.rafstate/<mount-name>/.raf/daemon.json` | Daemon PID, mount path, start time, and log path. |
@@ -315,6 +316,39 @@ The agent directory remains the overlay root. Tool calls run with
 `agents/<agent-id>/work` as cwd; `work` is created automatically and its changes
 go to `agents/<agent-id>/upper`. State commands still run with the agent root as
 cwd. The configured lower directory is never modified.
+
+## System Prompts
+
+RAF composes system instructions in this order:
+
+1. Built-in RAF execution and tool instructions
+2. User-level instructions from `~/.raf/system.md`
+3. Mount-level instructions from `<mount>/system.md`
+4. The advertised skill index
+
+Both prompt files are optional, but a blank file contributes no section. The
+user-level file applies to every RAF mount started by that user:
+
+```bash
+mkdir -p ~/.raf
+cat > ~/.raf/system.md <<'EOF'
+Prefer concise answers and cite repository paths.
+EOF
+```
+
+The mount-level file applies only to one mount. RAF creates it as a regular file:
+
+```bash
+cat > mount/system.md <<'EOF'
+This mount contains production support material.
+Never modify files outside the current agent workspace.
+EOF
+```
+
+The mount creator can write `system.md`; agents can read it but cannot change
+the system prompt that governs later requests. Each file is read immediately
+before every model request, so edits apply from the next request without a
+restart.
 
 ## config.json
 

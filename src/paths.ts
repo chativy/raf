@@ -21,3 +21,7 @@ export function inquiryDataPath(stateRoot: string, agentId: string): string {
 export function sessionDir(stateRoot: string, agentId: string): string {
   return join(stateRoot, ".raf", "sessions", storageRelative(agentId));
 }
+
+export function mountSystemPromptPath(stateRoot: string): string {
+  return join(stateRoot, ".raf", "system.md");
+}

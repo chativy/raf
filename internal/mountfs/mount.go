@@ -46,6 +46,9 @@ func Mount(stateRoot, mountpoint string) (*Mounted, error) {
 	if err := status.EnsureAgentsRoot(absoluteRoot); err != nil {
 		return nil, err
 	}
+	if err := ensureMountSystemPrompt(absoluteRoot); err != nil {
+		return nil, fmt.Errorf("prepare mount system prompt: %w", err)
+	}
 	if err := os.MkdirAll(absoluteMount, 0o755); err != nil {
 		return nil, fmt.Errorf("create mount point: %w", err)
 	}

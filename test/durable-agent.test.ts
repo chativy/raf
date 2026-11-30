@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test from "node:test";
+import { getSystemMessageText, type SystemMessage } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { DurableAgent } from "../src/durable-agent.ts";
-import { inquiryDataPath, sessionDir } from "../src/paths.ts";
+import { inquiryDataPath, mountSystemPromptPath, sessionDir } from "../src/paths.ts";
 
 test("a prompt runs through Durable and writes response, done, and status", async () => {
   const root = await mkdtemp(join(tmpdir(), "raf-durable-"));
@@ -216,6 +217,68 @@ test("follow-up input normalizes text and preserves JSON", async () => {
   await agent.close();
 
   assert.deepEqual(seen, ['{"text":"continue with b"}', '{"selected":"b"}']);
+});
+
+test("user and mount system prompts are composed after the RAF instructions", async () => {
+  const root = await mkdtemp(join(tmpdir(), "raf-system-prompts-"));
+  const stateRoot = join(root, "state");
+  const mountRoot = join(root, "mount");
+  const agentId = "agent-1";
+  const agentDir = join(mountRoot, "agents", agentId);
+  const userPromptPath = join(root, "home", ".raf", "system.md");
+  await mkdir(agentDir, { recursive: true });
+  await mkdir(sessionDir(stateRoot, agentId), { recursive: true });
+  await mkdir(dirname(userPromptPath), { recursive: true });
+  await mkdir(dirname(mountSystemPromptPath(stateRoot)), { recursive: true });
+  await writeFile(userPromptPath, "User-level instruction.\n");
+  await writeFile(mountSystemPromptPath(stateRoot), "Mount-level instruction.\n");
+
+  let systemPrompt = "";
+  const faux = fauxProvider();
+  const models = createModels();
+  models.setProvider(faux.provider);
+  faux.setResponses([
+    (context) => {
+      systemPrompt = context.messages
+        .filter((message): message is SystemMessage => message.role === "system")
+        .map(getSystemMessageText)
+        .join("\n");
+      return fauxAssistantMessage("Prompt recorded.");
+    },
+  ]);
+  const agent = await DurableAgent.open({
+    stateRoot,
+    mountRoot,
+    agentId,
+    identity: { path: agentId, uid: 45000, gid: 45000, creatorUid: 501 },
+    config: {
+      model: { provider: "faux", modelId: "faux-1" },
+    },
+    models,
+    userSystemPromptPath: userPromptPath,
+  });
+
+  assert.equal(
+    await agent.submit({
+      id: "system-prompt",
+      kind: "prompt",
+      agentId,
+      creatorUid: 501,
+      principalUid: 45000,
+      principalGid: 45000,
+      text: "Run",
+      createdAt: new Date().toISOString(),
+    }),
+    "done",
+  );
+  await agent.close();
+
+  const builtIn = systemPrompt.indexOf(`filesystem agent ${agentId}`);
+  const user = systemPrompt.indexOf("User-level instruction.");
+  const mount = systemPrompt.indexOf("Mount-level instruction.");
+  assert(builtIn >= 0);
+  assert(user > builtIn);
+  assert(mount > user);
 });
 
 test("an inquiry answer wakes the parked Durable tool", async () => {

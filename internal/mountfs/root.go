@@ -1,4 +1,4 @@
-// Root exposes the canonical agents tree and the read-only status view.
+// Root exposes the canonical agents tree, mount prompt, and read-only status view.
 package mountfs
 
 import (
@@ -22,6 +22,17 @@ func (n *rootNode) OnAdd(ctx context.Context) {
 	agentsInode := n.NewPersistentInode(ctx, n.agentsOps, fs.StableAttr{Mode: syscall.S_IFDIR})
 	n.agentsRoot = agentsInode
 	n.AddChild("agents", agentsInode, true)
+
+	systemPrompt := &systemPromptNode{
+		path:    mountSystemPromptPath(filepath.Dir(n.control.agentsRoot)),
+		control: n.control,
+	}
+	systemPromptInode := n.NewPersistentInode(
+		ctx,
+		systemPrompt,
+		fs.StableAttr{Mode: syscall.S_IFREG},
+	)
+	n.AddChild(mountSystemPromptFileName, systemPromptInode, true)
 
 	statusNode := &statusViewNode{control: n.control}
 	statusInode := n.NewPersistentInode(ctx, statusNode, fs.StableAttr{Mode: syscall.S_IFDIR})
