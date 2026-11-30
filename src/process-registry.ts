@@ -141,9 +141,14 @@ export class ProcessRegistry {
   }
 
   async kill(agentId: string, jobId: string, identities: ReadonlyMap<string, AgentIdentity>): Promise<boolean> {
-    const record = this.#records.find((value) => value.agentId === agentId && value.id === jobId);
+    const exact = this.#records.find((value) => value.agentId === agentId && value.id === jobId);
+    const matches = exact === undefined
+      ? this.#records.filter((value) => value.agentId === agentId && value.id.startsWith(jobId))
+      : [exact];
     const identity = identities.get(agentId);
-    if (record === undefined || identity === undefined) return false;
+    if (matches.length !== 1 || identity === undefined) return false;
+    const record = matches[0];
+    if (record === undefined) return false;
     record.desired = "stopped";
     record.status = "exited";
     record.notified = true;

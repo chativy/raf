@@ -199,15 +199,20 @@ async function ps(all: boolean, exitedOnly: boolean): Promise<void> {
   const processes = (response.processes ?? []).filter((process) =>
     all ? true : exitedOnly ? process.status === "exited" : process.status !== "exited"
   );
-  const rows = ["AGENT\tJOB\tSTATUS\tPIDS\tCOMMAND"];
-  for (const process of processes) {
-    rows.push(
-      `${process.agentId}\t${process.id}\t${process.status}\t${process.pids.join(",")}\t${process.command
-        .split(/\s*\n\s*/)
-        .join(" ; ")}`,
-    );
-  }
-  process.stdout.write(`${rows.join("\n")}\n`);
+  const rows = [
+    ["AGENT", "JOB", "STATUS", "PIDS", "COMMAND"],
+    ...processes.map((process) => [
+      process.agentId,
+      process.id.split("-")[0] ?? process.id,
+      process.status,
+      process.pids.join(","),
+      process.command.split(/\s*\n\s*/).join(" ; "),
+    ]),
+  ];
+  const widths = rows[0].map((_, index) =>
+    Math.max(...rows.map((row) => row[index]?.length ?? 0)),
+  );
+  process.stdout.write(`${rows.map((row) => formatColumns(row, widths)).join("\n")}\n`);
 }
 
 async function kill(agentId: string | undefined, jobId: string | undefined): Promise<void> {
@@ -277,6 +282,14 @@ async function currentMountRoot(): Promise<string> {
     if (parent === current) return "./mount";
     current = parent;
   }
+}
+
+function formatColumns(row: readonly string[], widths: readonly number[]): string {
+  return row
+    .map((value, index) =>
+      index === row.length - 1 ? value : value.padEnd(widths[index] ?? value.length),
+    )
+    .join("  ");
 }
 
 function printHelp(): void {

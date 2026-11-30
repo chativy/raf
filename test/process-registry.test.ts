@@ -76,7 +76,7 @@ test("user kill records a stopped desired state and signals its pids", async () 
     },
   });
   await registry.load();
-  assert.equal(await registry.kill(identity.path, "job-1", new Map([[identity.path, identity]])), true);
+  assert.equal(await registry.kill(identity.path, "job", new Map([[identity.path, identity]])), true);
   assert.deepEqual(requests, [{ action: "kill", pids: [1002] }]);
   assert.equal(registry.list(identity.path)[0]?.desired, "stopped");
 });

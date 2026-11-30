@@ -113,7 +113,8 @@ Background process commands:
 ```
 
 `raf ps` hides exited jobs by default. `--all` includes both active and exited
-jobs; `--exited` shows only exited jobs.
+jobs; `--exited` shows only exited jobs. Job IDs are shown as the first UUID
+block, and `raf kill` accepts any unique ID prefix.
 
 Run `npm link` once to expose the command as `raf` instead of `./raf`.
 
