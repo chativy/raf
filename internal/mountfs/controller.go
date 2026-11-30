@@ -20,17 +20,20 @@ import (
 )
 
 type controller struct {
-	mu          sync.Mutex
-	journal     *event.Journal
-	identities  *identity.Store
-	adminUID    uint32
-	agentsRoot  string
-	mountRoot   string
-	notifyEvent func()
-	inputMu     sync.Mutex
-	inputs      map[string]*inputStream
-	configMu    sync.RWMutex
-	overlays    map[string]cachedOverlay
+	mu           sync.Mutex
+	journal      *event.Journal
+	identities   *identity.Store
+	adminUID     uint32
+	agentsRoot   string
+	mountRoot    string
+	execHelper   string
+	deleteNode   string
+	deleteWorker string
+	notifyEvent  func()
+	inputMu      sync.Mutex
+	inputs       map[string]*inputStream
+	configMu     sync.RWMutex
+	overlays     map[string]cachedOverlay
 }
 
 type cachedOverlay struct {

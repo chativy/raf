@@ -1,6 +1,6 @@
 // Public RAF mount controller CLI.
 import { execFile, spawn } from "node:child_process";
-import { mkdir, open, readFile, realpath, unlink } from "node:fs/promises";
+import { access, mkdir, open, readFile, realpath, unlink } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -83,6 +83,8 @@ async function mount(): Promise<void> {
       ...process.env,
       RAF_BRIDGE_NODE: process.execPath,
       RAF_BRIDGE_SCRIPT: join(repositoryRoot, "src", "main.ts"),
+      RAF_DELETE_NODE: await helperNodePath(),
+      RAF_DELETE_SCRIPT: join(repositoryRoot, "src", "delete-agent.ts"),
       RAF_BRIDGE_POLL_MS: values["poll-ms"],
       ...(values.exec === undefined ? {} : { RAF_BRIDGE_EXEC: resolve(values.exec) }),
     },
@@ -111,6 +113,20 @@ async function mount(): Promise<void> {
     throw error;
   }
   process.stdout.write(`mounted ${preparedMount}\nstate ${stateRoot}\nlog ${logPath}\n`);
+}
+
+async function helperNodePath(): Promise<string> {
+  const configured = process.env.RAF_NODE;
+  if (configured !== undefined && configured !== "") return resolve(configured);
+  for (const candidate of ["/opt/homebrew/bin/node", "/usr/local/bin/node"]) {
+    try {
+      await access(candidate);
+      return candidate;
+    } catch {
+      // Try the next stable Node location.
+    }
+  }
+  return process.execPath;
 }
 
 async function unmount(): Promise<void> {

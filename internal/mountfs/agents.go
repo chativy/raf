@@ -3,6 +3,7 @@ package mountfs
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"sort"
@@ -205,8 +206,11 @@ func (n *agentsRootNode) Unlink(context.Context, string) syscall.Errno {
 	return accessDenied()
 }
 
-func (n *agentsRootNode) Rmdir(context.Context, string) syscall.Errno {
-	return accessDenied()
+func (n *agentsRootNode) Rmdir(ctx context.Context, name string) syscall.Errno {
+	if err := agent.ValidateID(name); err != nil {
+		return syscall.ENOENT
+	}
+	return fs.ToErrno(n.control.removeAgent(name, n.control.callerUID(ctx)))
 }
 
 func (n *agentsRootNode) Rename(context.Context, string, fs.InodeEmbedder, string, uint32) syscall.Errno {
@@ -296,7 +300,10 @@ func (n *subagentsNode) Unlink(ctx context.Context, name string) syscall.Errno {
 }
 
 func (n *subagentsNode) Rmdir(ctx context.Context, name string) syscall.Errno {
-	return syscall.EPERM
+	if err := agent.ValidateID(name); err != nil {
+		return syscall.ENOENT
+	}
+	return fs.ToErrno(n.control.removeAgent(filepath.Join(n.parentPath, name), n.control.callerUID(ctx)))
 }
 
 func (n *subagentsNode) Rename(ctx context.Context, name string, newParent fs.InodeEmbedder, newName string, flags uint32) syscall.Errno {
@@ -307,7 +314,15 @@ func (n *agentNode) agentIdentityPath() string {
 	return n.agentPath
 }
 
+func (n *agentNode) exists() bool {
+	_, exists := n.control.identities.Record(n.agentPath)
+	return exists
+}
+
 func (n *agentNode) Access(ctx context.Context, mask uint32) syscall.Errno {
+	if !n.exists() {
+		return syscall.ENOENT
+	}
 	if n.control.authorized(ctx, n.agentPath, writeAccess(mask)) {
 		return 0
 	}
@@ -318,6 +333,9 @@ func (n *agentNode) Access(ctx context.Context, mask uint32) syscall.Errno {
 }
 
 func (n *agentNode) Getattr(ctx context.Context, handle fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
+	if !n.exists() {
+		return syscall.ENOENT
+	}
 	if !n.control.authorized(ctx, n.agentPath, false) && !n.control.canTraverse(ctx, n.agentPath) {
 		return accessDenied()
 	}
@@ -339,6 +357,9 @@ func (n *agentNode) Getattr(ctx context.Context, handle fs.FileHandle, out *fuse
 }
 
 func (n *agentNode) Setattr(ctx context.Context, handle fs.FileHandle, input *fuse.SetAttrIn, out *fuse.AttrOut) syscall.Errno {
+	if !n.exists() {
+		return syscall.ENOENT
+	}
 	if !n.control.authorized(ctx, n.agentPath, true) {
 		return accessDenied()
 	}
@@ -350,6 +371,9 @@ func (n *agentNode) Setattr(ctx context.Context, handle fs.FileHandle, input *fu
 }
 
 func (n *agentNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
+	if !n.exists() {
+		return nil, syscall.ENOENT
+	}
 	authorized := n.control.authorized(ctx, n.agentPath, false)
 	traversable := n.control.canTraverse(ctx, n.agentPath)
 	if !authorized && !traversable {
@@ -533,6 +557,9 @@ func (n *agentNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut)
 }
 
 func (n *agentNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
+	if !n.exists() {
+		return nil, syscall.ENOENT
+	}
 	if !n.control.authorized(ctx, n.agentPath, false) {
 		return fs.NewListDirStream(nil), 0
 	}
@@ -650,6 +677,9 @@ func (n *agentNode) OpendirHandle(ctx context.Context, flags uint32) (fs.FileHan
 }
 
 func (n *agentNode) Create(ctx context.Context, name string, flags uint32, mode uint32, out *fuse.EntryOut) (*fs.Inode, fs.FileHandle, uint32, syscall.Errno) {
+	if !n.exists() {
+		return nil, nil, 0, syscall.ENOENT
+	}
 	if !n.control.authorized(ctx, n.agentPath, true) {
 		return nil, nil, 0, accessDenied()
 	}
@@ -774,34 +804,81 @@ func (n *agentNode) Create(ctx context.Context, name string, flags uint32, mode 
 }
 
 func (n *agentNode) Unlink(ctx context.Context, name string) syscall.Errno {
+	if !n.exists() {
+		return syscall.ENOENT
+	}
 	if !n.control.authorized(ctx, n.agentPath, true) {
 		return accessDenied()
 	}
+	if !n.control.agentDeletionAllowed(n.agentDir) {
+		return syscall.EBUSY
+	}
 	if isReservedAgentName(name) {
-		return accessDenied()
+		if name == agent.ConfigFileName {
+			layers, err := n.control.layersFor(n.agentPath, n.agentDir)
+			if err == nil {
+				err = layers.RemoveFile(name)
+			}
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return fs.ToErrno(err)
+			}
+			return n.removeAgentIfEmpty(ctx)
+		}
+		if err := os.Remove(filepath.Join(n.agentDir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fs.ToErrno(err)
+		}
+		return n.removeAgentIfEmpty(ctx)
 	}
 	layers, err := n.control.layersFor(n.agentPath, n.agentDir)
 	if err != nil {
 		return fs.ToErrno(err)
 	}
-	return fs.ToErrno(layers.RemoveFile(name))
+	if err := layers.RemoveFile(name); err != nil {
+		return fs.ToErrno(err)
+	}
+	return n.removeAgentIfEmpty(ctx)
 }
 
 func (n *agentNode) Rmdir(ctx context.Context, name string) syscall.Errno {
+	if !n.exists() {
+		return syscall.ENOENT
+	}
 	if !n.control.authorized(ctx, n.agentPath, true) {
 		return accessDenied()
 	}
+	if !n.control.agentDeletionAllowed(n.agentDir) {
+		return syscall.EBUSY
+	}
 	if isReservedAgentName(name) {
+		if name == agent.SubagentsDirName {
+			if err := os.Remove(filepath.Join(n.agentDir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return fs.ToErrno(err)
+			}
+			return n.removeAgentIfEmpty(ctx)
+		}
 		return accessDenied()
 	}
 	layers, err := n.control.layersFor(n.agentPath, n.agentDir)
 	if err != nil {
 		return fs.ToErrno(err)
 	}
-	return fs.ToErrno(layers.RemoveDir(name))
+	if err := layers.RemoveDir(name); err != nil {
+		return fs.ToErrno(err)
+	}
+	return n.removeAgentIfEmpty(ctx)
+}
+
+func (n *agentNode) removeAgentIfEmpty(ctx context.Context) syscall.Errno {
+	if n.control.agentHasVisibleEntries(n.agentPath, n.agentDir) {
+		return 0
+	}
+	return fs.ToErrno(n.control.removeAgent(n.agentPath, n.control.callerUID(ctx)))
 }
 
 func (n *agentNode) Mkdir(ctx context.Context, name string, mode uint32, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
+	if !n.exists() {
+		return nil, syscall.ENOENT
+	}
 	if !n.control.authorized(ctx, n.agentPath, true) {
 		return nil, accessDenied()
 	}
@@ -832,6 +909,9 @@ func (n *agentNode) Mkdir(ctx context.Context, name string, mode uint32, out *fu
 }
 
 func (n *agentNode) Rename(ctx context.Context, name string, newParent fs.InodeEmbedder, newName string, flags uint32) syscall.Errno {
+	if !n.exists() {
+		return syscall.ENOENT
+	}
 	if isReservedAgentName(name) && !isReservedAgentName(newName) {
 		if !n.control.authorized(ctx, n.agentPath, true) {
 			return accessDenied()

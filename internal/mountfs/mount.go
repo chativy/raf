@@ -71,6 +71,11 @@ func Mount(stateRoot, mountpoint string) (*Mounted, error) {
 		agentsRoot: filepath.Join(absoluteRoot, "agents"),
 		mountRoot:  absoluteMount,
 	}
+	if info, err := os.Stat(installedExecHelper); err == nil && info.Mode()&os.ModeSetuid != 0 {
+		control.execHelper = installedExecHelper
+	}
+	control.deleteNode = os.Getenv("RAF_DELETE_NODE")
+	control.deleteWorker = os.Getenv("RAF_DELETE_SCRIPT")
 	eventNotify := make(chan struct{}, 1)
 	control.notifyEvent = func() {
 		select {

@@ -135,6 +135,22 @@ func (s *Store) Records() []Record {
 	return records
 }
 
+func (s *Store) RemoveTree(agentPath string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	changed := false
+	for path := range s.records {
+		if path == agentPath || isDescendant(agentPath, path) {
+			delete(s.records, path)
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	return s.save()
+}
+
 func (s *Store) Activate(agentPath string, callerUID uint32) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

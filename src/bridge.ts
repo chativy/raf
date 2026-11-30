@@ -1,6 +1,6 @@
 // The bridge tails committed filesystem events and routes them to one durable worker per agent.
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { access, chmod, chown, mkdir, open, readFile, unlink } from "node:fs/promises";
+import { access, chmod, chown, mkdir, open, readFile, stat, unlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
@@ -20,6 +20,11 @@ export type BridgeOptions = {
   readonly workerPath?: string;
   readonly useInstalledHelper?: boolean;
   readonly workerNodePath?: string;
+};
+
+type AgentDirectoryIdentity = {
+  readonly dev: number;
+  readonly ino: number;
 };
 
 export class Bridge {
@@ -80,8 +85,13 @@ export class Bridge {
 
   async #workerFor(agentId: string): Promise<AgentWorker> {
     const existing = this.#workers.get(agentId);
-    if (existing?.alive) return existing;
+    if (existing?.alive && (await existing.matchesAgentDirectory())) return existing;
+    if (existing !== undefined) {
+      await existing.stop();
+      if (this.#workers.get(agentId) === existing) this.#workers.delete(agentId);
+    }
     const identity = await readIdentity(this.#options.stateRoot, agentId);
+    const agentDirectory = await directoryIdentity(mountedAgentDir(this.#options.mountRoot, agentId));
     const workerPath =
       this.#options.workerPath ?? fileURLToPath(new URL("./worker.ts", import.meta.url));
     const execPath =
@@ -103,6 +113,7 @@ export class Bridge {
         ...(execPath === undefined ? {} : { workerNodePath: await helperNodePath() }),
       },
       workerPath,
+      agentDirectory,
     );
     this.#workers.set(agentId, worker);
     worker.onExit(() => {
@@ -225,6 +236,8 @@ export class Bridge {
 class AgentWorker {
   readonly #agentId: string;
   readonly #process: ChildProcessWithoutNullStreams;
+  readonly #agentDirectoryPath: string;
+  readonly #agentDirectory: AgentDirectoryIdentity;
   readonly #ready: Promise<void>;
   #resolveReady!: () => void;
   #rejectReady!: (error: Error) => void;
@@ -232,8 +245,16 @@ class AgentWorker {
   #stopped = false;
   #exitHandlers: readonly (() => void)[] = [];
 
-  constructor(agentId: string, identity: AgentIdentity, options: BridgeOptions, workerPath: string) {
+  constructor(
+    agentId: string,
+    identity: AgentIdentity,
+    options: BridgeOptions,
+    workerPath: string,
+    agentDirectory: AgentDirectoryIdentity,
+  ) {
     this.#agentId = agentId;
+    this.#agentDirectoryPath = mountedAgentDir(options.mountRoot, agentId);
+    this.#agentDirectory = agentDirectory;
     this.#ready = new Promise((resolve, reject) => {
       this.#resolveReady = resolve;
       this.#rejectReady = reject;
@@ -308,6 +329,15 @@ class AgentWorker {
     return this.#ready;
   }
 
+  async matchesAgentDirectory(): Promise<boolean> {
+    try {
+      const current = await directoryIdentity(this.#agentDirectoryPath);
+      return current.dev === this.#agentDirectory.dev && current.ino === this.#agentDirectory.ino;
+    } catch {
+      return false;
+    }
+  }
+
   onExit(handler: () => void): void {
     this.#exitHandlers = [...this.#exitHandlers, handler];
   }
@@ -375,6 +405,11 @@ class AgentWorker {
       process.stdout.write(`[${this.#agentId}] ${message.eventId}: ${message.status}\n`);
     }
   }
+}
+
+async function directoryIdentity(path: string): Promise<AgentDirectoryIdentity> {
+  const info = await stat(path);
+  return { dev: info.dev, ino: info.ino };
 }
 
 async function prepareSession(

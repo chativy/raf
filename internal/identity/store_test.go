@@ -70,3 +70,35 @@ func TestIdentityStorePersistsAllocations(t *testing.T) {
 		t.Fatal("non-admin created a top-level agent")
 	}
 }
+
+func TestRemoveTreeDeletesAgentAndDescendants(t *testing.T) {
+	root := t.TempDir()
+	store, err := Open(root, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent, err := store.Ensure("parent", 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, err := store.Ensure("parent/child", parent.UID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Ensure("other", 1000); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.RemoveTree("parent"); err != nil {
+		t.Fatal(err)
+	}
+	if _, exists := store.Record(parent.Path); exists {
+		t.Fatal("parent identity remains")
+	}
+	if _, exists := store.Record(child.Path); exists {
+		t.Fatal("child identity remains")
+	}
+	if _, exists := store.Record("other"); !exists {
+		t.Fatal("unrelated identity was removed")
+	}
+}

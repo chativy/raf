@@ -156,6 +156,12 @@ Creating the agent directory leaves `.template` empty. This starts a standalone
 working set: files and `config.json` created in the agent root live in its upper
 layer without a template.
 
+Delete an agent with `rm -rf mount/agents/<agent-id>`. Deletion removes the
+agent workspace, its durable session under `.raf/sessions/`, and its allocated
+identity. Active agents in `queued`, `running`, or `waiting` state must be
+canceled first. Deleting a parent agent also removes its nested agents and
+sessions.
+
 To start an agent from a template, write its path to the agent-local `.template`
 file before the prompt:
 

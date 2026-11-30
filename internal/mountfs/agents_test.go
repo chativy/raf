@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 
 	"github.com/chativy/raf/internal/agent"
@@ -99,6 +100,9 @@ func TestAgentReaddirIncludesTemplateBootstrapAndConfig(t *testing.T) {
 	}
 	identities, err := identity.Open(root, 501)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := identities.Ensure("agent-1", 501); err != nil {
 		t.Fatal(err)
 	}
 	node := &agentNode{
@@ -649,6 +653,158 @@ func TestAgentAcceptsAtomicOutputControlReplacement(t *testing.T) {
 		if err != nil || string(data) != content {
 			t.Fatalf("%s = %q, %v", destination, data, err)
 		}
+	}
+}
+
+func TestAgentRmdirDeletesWorkspaceSessionAndIdentity(t *testing.T) {
+	root := t.TempDir()
+	agentsRoot := filepath.Join(root, "agents")
+	agentPath := "agent-1"
+	agentDir := filepath.Join(agentsRoot, agentPath)
+	sessionDir := filepath.Join(root, ".raf", "sessions", agentPath)
+	for _, directory := range []string{agentDir, filepath.Join(agentDir, agent.SubagentsDirName), sessionDir} {
+		if err := os.MkdirAll(directory, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(sessionDir, "main.jsonl"), []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{agent.TemplateFileName, agent.PromptFileName, agent.InputFileName} {
+		if err := os.WriteFile(filepath.Join(agentDir, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := status.Write(agentDir, status.Done, "finished"); err != nil {
+		t.Fatal(err)
+	}
+	identities, err := identity.Open(root, 501)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := identities.Ensure(agentPath, 501); err != nil {
+		t.Fatal(err)
+	}
+	control := &controller{
+		identities: identities,
+		adminUID:   501,
+		agentsRoot: agentsRoot,
+	}
+	loopback, err := fs.NewLoopbackRoot(agentsRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fileSystem := fs.NewNodeFS(newRoot(root, loopback, control), &fs.Options{})
+	ctx := context.Background()
+	var agentsEntry fuse.EntryOut
+	if errno := fileSystem.Lookup(ctx, &fuse.InHeader{NodeId: 1}, agent.SubagentsDirName, &agentsEntry); errno != 0 {
+		t.Fatal(errno)
+	}
+	var agentEntry fuse.EntryOut
+	if errno := fileSystem.Lookup(ctx, &fuse.InHeader{NodeId: agentsEntry.NodeId}, agentPath, &agentEntry); errno != 0 {
+		t.Fatal(errno)
+	}
+	for _, name := range []string{
+		agent.TemplateFileName,
+		agent.PromptFileName,
+		agent.InputFileName,
+		agent.StatusFileName,
+	} {
+		if errno := fileSystem.Unlink(ctx, &fuse.InHeader{NodeId: agentEntry.NodeId}, name); errno != 0 {
+			t.Fatalf("unlink %s: %v", name, errno)
+		}
+	}
+	if _, err := os.Stat(agentDir); err == nil {
+		if errno := fileSystem.Rmdir(ctx, &fuse.InHeader{NodeId: agentEntry.NodeId}, agent.SubagentsDirName); errno != 0 && errno != syscall.ENOENT {
+			t.Fatalf("remove subagent directory: %v", errno)
+		}
+	}
+	for _, path := range []string{agentDir, sessionDir} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("%s remains after deletion: %v", path, err)
+		}
+	}
+	if _, exists := identities.Record(agentPath); exists {
+		t.Fatal("identity remains after deletion")
+	}
+}
+
+func TestRemoveAgentDeletesNestedWorkspaceSessionAndIdentity(t *testing.T) {
+	root := t.TempDir()
+	agentsRoot := filepath.Join(root, "agents")
+	parentPath := "parent"
+	childPath := "parent/child"
+	parentDir := filepath.Join(agentsRoot, parentPath)
+	childDir := filepath.Join(parentDir, agent.SubagentsDirName, "child")
+	parentSession := filepath.Join(root, ".raf", "sessions", parentPath)
+	childSession := filepath.Join(parentSession, agent.SubagentsDirName, "child")
+	for _, directory := range []string{parentDir, childDir, parentSession, childSession} {
+		if err := os.MkdirAll(directory, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := status.Write(parentDir, status.Done, "finished"); err != nil {
+		t.Fatal(err)
+	}
+	identities, err := identity.Open(root, 501)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := identities.Ensure(parentPath, 501); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := identities.Ensure(childPath, 501); err != nil {
+		t.Fatal(err)
+	}
+	control := &controller{
+		identities: identities,
+		adminUID:   501,
+		agentsRoot: agentsRoot,
+	}
+
+	if err := control.removeAgent(parentPath, 501); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{parentDir, childDir, parentSession, childSession} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("%s remains after deletion: %v", path, err)
+		}
+	}
+	for _, agentPath := range []string{parentPath, childPath} {
+		if _, exists := identities.Record(agentPath); exists {
+			t.Fatalf("identity %q remains after deletion", agentPath)
+		}
+	}
+}
+
+func TestAgentRmdirRejectsActiveAgent(t *testing.T) {
+	root := t.TempDir()
+	agentsRoot := filepath.Join(root, "agents")
+	agentPath := "agent-1"
+	agentDir := filepath.Join(agentsRoot, agentPath)
+	if err := os.MkdirAll(agentDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := status.Write(agentDir, status.Running, "working"); err != nil {
+		t.Fatal(err)
+	}
+	identities, err := identity.Open(root, 501)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := identities.Ensure(agentPath, 501); err != nil {
+		t.Fatal(err)
+	}
+	control := &controller{
+		identities: identities,
+		adminUID:   501,
+		agentsRoot: agentsRoot,
+	}
+	if errno := control.removeAgent(agentPath, 501); errno != syscall.EBUSY {
+		t.Fatalf("active agent deletion = %v", errno)
+	}
+	if _, err := os.Stat(agentDir); err != nil {
+		t.Fatalf("active agent was removed: %v", err)
 	}
 }
 
