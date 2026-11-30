@@ -336,6 +336,7 @@ Skill discovery uses both system and agent sources by default.
 
 | Source | Location |
 | --- | --- |
+| Bundled | `<RAF installation>/skills` |
 | System | `~/.pi/skills` |
 | System | Each directory in `RAF_SYSTEM_SKILLS` |
 | Agent | `<agent>/skills` |
@@ -348,6 +349,11 @@ export RAF_SYSTEM_SKILLS="$HOME/shared-skills:$HOME/team-skills"
 
 Configured paths are added to the default `~/.pi/skills` path. Codex-specific
 directories are not searched.
+
+The installed package's `skills/` directory is added automatically when the
+bridge starts, after `RAF_SYSTEM_SKILLS` and `~/.pi/skills`. This makes bundled
+skills such as `raf-usage` available to every agent without putting them in a
+template.
 
 The `skills` config field controls which sources are visible:
 
@@ -362,10 +368,9 @@ shown in the agent prompt with `[system]` or `[agent]` and the source path. The
 agent reads a matching skill through the normal `read` tool. Reading an
 advertised system skill outside the agent directory is explicitly allowed.
 
-The fullset template includes RAF usage and example agent skills:
+The fullset template includes an example agent skill:
 
 ```text
-templates/fullset/skills/raf-usage/SKILL.md
 templates/fullset/skills/source-summary/SKILL.md
 ```
 

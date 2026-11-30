@@ -100,7 +100,7 @@ async function walkSkills(
   }
 }
 
-function defaultSystemSkillRoots(): readonly string[] {
+export function defaultSystemSkillRoots(): readonly string[] {
   const configured = process.env.RAF_SYSTEM_SKILLS?.split(delimiter) ?? [];
   return [...configured, join(homedir(), ".pi", "skills")].filter(
     (path, index, paths) => path !== "" && paths.indexOf(path) === index,

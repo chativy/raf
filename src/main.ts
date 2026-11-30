@@ -9,6 +9,7 @@ const { values } = parseArgs({
     "mount-root": { type: "string", default: "./mount" },
     exec: { type: "string" },
     "poll-ms": { type: "string", default: "200" },
+    "skills-root": { type: "string", default: process.env.RAF_BUNDLED_SKILLS },
   },
 });
 const bridge = new Bridge({
@@ -16,6 +17,7 @@ const bridge = new Bridge({
   mountRoot: resolve(values["mount-root"]),
   ...(values.exec === undefined ? {} : { execPath: resolve(values.exec) }),
   pollMs: Number(values["poll-ms"]),
+  ...(values["skills-root"] === undefined ? {} : { skillsRoot: resolve(values["skills-root"]) }),
 });
 process.once("SIGINT", () => void bridge.stop());
 process.once("SIGTERM", () => void bridge.stop());

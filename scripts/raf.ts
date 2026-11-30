@@ -128,6 +128,7 @@ async function mount(): Promise<void> {
       ...process.env,
       RAF_BRIDGE_NODE: process.execPath,
       RAF_BRIDGE_SCRIPT: bridgeScript,
+      RAF_BUNDLED_SKILLS: join(repositoryRoot, "skills"),
       RAF_DELETE_NODE: await helperNodePath(),
       RAF_DELETE_SCRIPT: deleteScript,
       RAF_BRIDGE_POLL_MS: values["poll-ms"],

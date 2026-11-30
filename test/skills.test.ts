@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { discoverSkills, skillPrompt } from "../src/skills.ts";
 
 test("agent skills are discovered from SKILL.md frontmatter", async () => {
@@ -67,4 +68,13 @@ test("skill modes can restrict system or agent sources", async () => {
   assert.deepEqual((await discoverSkills(root, "system-only", [systemRoot])).map((skill) => skill.source), [
     "system",
   ]);
+});
+
+test("bundled RAF usage skill is discovered as a system skill", async () => {
+  const root = await mkdtemp(join(tmpdir(), "raf-skills-bundled-"));
+  const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+  const skills = await discoverSkills(root, "system-only", [join(packageRoot, "skills")]);
+  const rafUsage = skills.find((skill) => skill.name === "raf-usage");
+  assert.equal(rafUsage?.source, "system");
+  assert.match(rafUsage?.path ?? "", /skills\/raf-usage\/SKILL\.md$/);
 });

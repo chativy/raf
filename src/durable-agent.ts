@@ -32,7 +32,7 @@ import type { AgentConfig, AgentIdentity, JournalEvent } from "./protocol.ts";
 import { parseInputValue, serializeInputValue } from "./input-value.ts";
 import { inquiryDataPath, sessionDir, mountedAgentDir } from "./paths.ts";
 import { resolveModelConfig } from "./models.ts";
-import { discoverSkills, skillPrompt } from "./skills.ts";
+import { defaultSystemSkillRoots, discoverSkills, skillPrompt } from "./skills.ts";
 import { type InquiryValue, StateFiles } from "./state-files.ts";
 
 const context = BACKGROUND_CONTEXT;
@@ -52,6 +52,7 @@ type DurableAgentOptions = {
   readonly models: Models;
   readonly codingTools?: Extension;
   readonly envFactory?: (cwd: string) => ExecutionEnv | undefined;
+  readonly extraSystemSkillRoots?: readonly string[];
 };
 
 type InquiryState = {
@@ -156,7 +157,10 @@ export class DurableAgent {
         };
       },
     });
-    const skills = await discoverSkills(agentDir, options.config.skills ?? "all");
+    const systemSkillRoots = options.extraSystemSkillRoots === undefined
+      ? undefined
+      : [...defaultSystemSkillRoots(), ...options.extraSystemSkillRoots];
+    const skills = await discoverSkills(agentDir, options.config.skills ?? "all", systemSkillRoots);
     registry.install(options.codingTools ?? CodingTools);
     registry.install(
       defineExtension({

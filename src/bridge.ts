@@ -26,6 +26,7 @@ export type BridgeOptions = {
   readonly pollMs?: number;
   readonly useInstalledHelper?: boolean;
   readonly workerNodePath?: string;
+  readonly skillsRoot?: string;
 };
 
 type AgentDirectoryIdentity = {
@@ -208,6 +209,7 @@ export class Bridge {
             }),
       }),
       envFactory: () => undefined,
+      ...(this.#options.skillsRoot === undefined ? {} : { extraSystemSkillRoots: [this.#options.skillsRoot] }),
     });
     agent.startLiveUpdates();
     const runtime = { agent, directory };
