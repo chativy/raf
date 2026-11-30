@@ -2,7 +2,7 @@
 import { execFile, spawn } from "node:child_process";
 import { access, mkdir, open, readFile, realpath, unlink } from "node:fs/promises";
 import { connect } from "node:net";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -41,7 +41,9 @@ if (positionalMountRoot !== undefined && values["mount-root"] !== undefined) {
   reportError(new Error("specify the mountpoint either positionally or with --mount-root, not both"));
   process.exit(1);
 }
-const mountRoot = resolve(positionalMountRoot ?? values["mount-root"] ?? "./mount");
+const defaultMountRoot =
+  command === "ps" || command === "kill" ? await currentMountRoot() : "./mount";
+const mountRoot = resolve(positionalMountRoot ?? values["mount-root"] ?? defaultMountRoot);
 
 try {
   switch (command) {
@@ -230,9 +232,18 @@ async function bridgeControl(request: unknown): Promise<{
   return new Promise((resolveResponse, reject) => {
     const socket = connect(socketPath);
     const lines = createInterface({ input: socket });
-    socket.once("error", reject);
+    let settled = false;
+    const fail = (error: Error) => {
+      if (settled) return;
+      settled = true;
+      reject(error);
+    };
+    socket.once("error", fail);
+    lines.once("error", fail);
     socket.once("connect", () => socket.write(`${JSON.stringify(request)}\n`));
     lines.once("line", (line) => {
+      if (settled) return;
+      settled = true;
       socket.end();
       try {
         const response = JSON.parse(line) as { readonly error?: unknown };
@@ -243,6 +254,26 @@ async function bridgeControl(request: unknown): Promise<{
       }
     });
   });
+}
+
+async function currentMountRoot(): Promise<string> {
+  let current = resolve(".");
+  while (true) {
+    const stateRoot = join(dirname(current), ".rafstate", basename(current));
+    try {
+      const metadata = JSON.parse(
+        await readFile(join(stateRoot, ".raf", "mount.json"), "utf8"),
+      ) as { readonly mountRoot?: unknown };
+      if (typeof metadata.mountRoot === "string" && resolve(metadata.mountRoot) === current) {
+        return current;
+      }
+    } catch {
+      // Keep walking toward the filesystem root.
+    }
+    const parent = dirname(current);
+    if (parent === current) return "./mount";
+    current = parent;
+  }
 }
 
 function printHelp(): void {
