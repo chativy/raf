@@ -135,10 +135,15 @@ cd mount/agents/agent-001
 raf tui
 ```
 
+Outside an agent directory, `raf tui` lists agents from the containing RAF
+mount, or from all RAF mounts when run outside every mount. Use the arrow keys
+and Enter to select one; `q` exits. While chatting, `Ctrl+G` or `/agents` opens
+the same selector.
+
 The prompt shows the current status, for example `[done] you>`. Every submitted
 message is appended to `input`; the TUI never writes the initial `prompt`.
 Responses, questions, tool commands and results, and errors are read from
-`response.jsonl`. Use `/history`, `/status`, or `/exit` while chatting.
+`response.jsonl`. Use `/history`, `/status`, `/agents`, or `/exit` while chatting.
 `raf tui --print` prints existing history and exits.
 
 Using the system unmount command is also safe:
