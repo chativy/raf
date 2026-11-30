@@ -4,6 +4,18 @@ Reactive Agent Filesystem (RAF) is a filesystem interface for reactive Pi Durabl
 agent directory under `agents/` merges a read-only lower directory with an agent-local upper
 directory.
 
+## Overview
+
+RAF starts with a central requirement: an agent must be able to connect to everything. That
+requirement currently makes RAF an SDK. The long-term goal is an operating-system capability that
+every application can use.
+
+A filesystem is the most suitable abstraction for that transition. It is one of the oldest and
+most broadly understood interfaces. An agent cannot absorb every capability, and exposing every
+feature as a built-in tool would create a closed system. Instead, RAF lets other capabilities
+integrate through the filesystem interface, keeping them available to both agents and ordinary
+applications.
+
 The detailed design is in [PLAN.md](PLAN.md).
 
 ## Current Scope
