@@ -6,15 +6,14 @@ directory.
 
 ## Overview
 
-RAF starts with a central requirement: an agent must be able to connect to everything. That
-requirement currently makes RAF an SDK. The long-term goal is an operating-system capability that
-every application can use.
+RAF exists to give agents a uniform way to access the rest of the system. It begins as an SDK, but
+is intended to become an operating-system primitive available to any application.
 
-A filesystem is the most suitable abstraction for that transition. It is one of the oldest and
-most broadly understood interfaces. An agent cannot absorb every capability, and exposing every
-feature as a built-in tool would create a closed system. Instead, RAF lets other capabilities
-integrate through the filesystem interface, keeping them available to both agents and ordinary
-applications.
+The filesystem is the right abstraction for that role. It is mature, universally available, and
+already understood by software written in any language. Agents cannot reasonably absorb every
+capability, and turning each one into a built-in tool would produce a closed, ever-growing surface.
+RAF instead makes the filesystem the integration boundary: external capabilities appear to agents
+as files and directories, while remaining usable by conventional applications.
 
 The detailed design is in [PLAN.md](PLAN.md).
 
