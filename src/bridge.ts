@@ -219,14 +219,15 @@ export class Bridge {
 
   async #helperPath(): Promise<string | undefined> {
     if (this.#options.execPath !== undefined) return this.#options.execPath;
-    if (
-      this.#options.useInstalledHelper === false ||
-      process.env.RAF_DISABLE_HELPER === "1" ||
-      !(await helperAvailable())
-    ) {
+    if (this.#options.useInstalledHelper === false) {
       return undefined;
     }
-    return INSTALLED_HELPER;
+    if (process.env.RAF_DISABLE_HELPER === "1") {
+      process.stderr.write("[bridge] execution helper disabled; tools run under the bridge UID\n");
+      return undefined;
+    }
+    if (await helperAvailable()) return INSTALLED_HELPER;
+    throw new Error("RAF execution helper is missing or is not a root-owned setuid executable");
   }
 
   async #startControlServer(): Promise<void> {
@@ -437,8 +438,8 @@ function errorText(error: unknown): string {
 
 async function helperAvailable(): Promise<boolean> {
   try {
-    await access(INSTALLED_HELPER);
-    return true;
+    const info = await stat(INSTALLED_HELPER);
+    return info.uid === 0 && (info.mode & 0o4000) !== 0 && (info.mode & 0o111) !== 0;
   } catch {
     return false;
   }

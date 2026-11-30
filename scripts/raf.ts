@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Public RAF mount controller CLI.
 import { execFile, execFileSync, spawn } from "node:child_process";
-import { access, chmod, copyFile, mkdir, open, readFile, realpath, unlink } from "node:fs/promises";
+import { access, chmod, copyFile, mkdir, open, readFile, realpath, stat, unlink } from "node:fs/promises";
 import { connect } from "node:net";
 import { basename, dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -174,12 +174,7 @@ async function runtimePath(compiled: string, source: string): Promise<string> {
 
 async function ensureExecutionHelper(): Promise<void> {
   if (process.env.RAF_DISABLE_HELPER === "1") return;
-  try {
-    await access("/usr/local/libexec/raf-exec");
-    return;
-  } catch {
-    // Install the bundled helper through sudo before the first mount.
-  }
+  if (await validExecutionHelper("/usr/local/libexec/raf-exec")) return;
   const extension = import.meta.url.endsWith(".ts") ? ".ts" : ".js";
   process.stdout.write(
     [
@@ -204,6 +199,18 @@ async function ensureExecutionHelper(): Promise<void> {
     throw new Error(
       "RAF did not mount because helper installation was canceled or failed; run: sudo raf install-helper",
     );
+  }
+  if (!(await validExecutionHelper("/usr/local/libexec/raf-exec"))) {
+    throw new Error("RAF did not mount because the execution helper is not root-owned and setuid");
+  }
+}
+
+async function validExecutionHelper(path: string): Promise<boolean> {
+  try {
+    const info = await stat(path);
+    return info.uid === 0 && (info.mode & 0o4000) !== 0 && (info.mode & 0o111) !== 0;
+  } catch {
+    return false;
   }
 }
 

@@ -98,6 +98,10 @@ To preinstall the helper manually:
 sudo raf install-helper
 ```
 
+`RAF_DISABLE_HELPER=1` is a development-only fallback: RAF runs tool calls
+under the bridge user UID and prints a warning. Normal mounts require a
+root-owned setuid helper.
+
 Release packaging:
 
 ```bash
