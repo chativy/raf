@@ -41,8 +41,9 @@ if (positionalMountRoot !== undefined && values["mount-root"] !== undefined) {
   reportError(new Error("specify the mountpoint either positionally or with --mount-root, not both"));
   process.exit(1);
 }
+const detectedMountRoot = command === "ps" || command === "kill" ? await currentMountRoot() : undefined;
 const defaultMountRoot =
-  command === "ps" || command === "kill" ? await currentMountRoot() : "./mount";
+  detectedMountRoot ?? "./mount";
 const mountRoot = resolve(positionalMountRoot ?? values["mount-root"] ?? defaultMountRoot);
 
 try {
@@ -57,7 +58,11 @@ try {
       await list();
       break;
     case "ps":
-      await ps(values.all, values.exited);
+      await ps(
+        values.all,
+        values.exited,
+        positionalMountRoot === undefined && values["mount-root"] === undefined && detectedMountRoot === undefined,
+      );
       break;
     case "kill":
       await kill(positionals[1], positionals[2]);
@@ -172,16 +177,8 @@ async function unmount(): Promise<void> {
 }
 
 async function list(): Promise<void> {
-  const mountOutput = (await promisify(execFile)("/sbin/mount")).stdout;
   const rows: string[] = ["NAME\tSTATUS\tMOUNT\tDAEMON\tBRIDGE"];
-  const mounts: Array<{ readonly stateRoot: string; readonly mountRoot: string }> = [];
-  for (const mountRoot of macFuseMountpoints(mountOutput)) {
-    const stateRoot = stateRootForMount(mountRoot);
-    const metadata = await readMountMetadata(stateRoot);
-    if (metadata !== undefined && metadata.mountRoot === mountRoot) {
-      mounts.push({ stateRoot, mountRoot });
-    }
-  }
+  const mounts = await rafMounts();
   for (const entry of mounts.sort((left, right) => left.mountRoot.localeCompare(right.mountRoot))) {
     const stateRoot = entry.stateRoot;
     const daemon = await readDaemonMetadata(stateRoot);
@@ -193,15 +190,31 @@ async function list(): Promise<void> {
   process.stdout.write(`${rows.join("\n")}\n`);
 }
 
-async function ps(all: boolean, exitedOnly: boolean): Promise<void> {
+async function ps(all: boolean, exitedOnly: boolean, allMounts: boolean): Promise<void> {
   if (all && exitedOnly) throw new Error("specify either --all or --exited, not both");
-  const response = await bridgeControl({ action: "ps" });
-  const processes = (response.processes ?? []).filter((process) =>
+  const mounts = allMounts ? await rafMounts() : [{ mountRoot, stateRoot: stateRootForMount(await canonicalPath(mountRoot)) }];
+  const processes: Array<{
+    readonly agentId: string;
+    readonly id: string;
+    readonly status: string;
+    readonly pids: readonly number[];
+    readonly command: string;
+  }> = [];
+  for (const mount of mounts) {
+    try {
+      const response = await bridgeControl(mount.mountRoot, { action: "ps" });
+      processes.push(...(response.processes ?? []));
+    } catch (error) {
+      process.stderr.write(`raf: ${mount.mountRoot}: ${errorText(error)}\n`);
+      process.exitCode = 1;
+    }
+  }
+  const visible = processes.filter((process) =>
     all ? true : exitedOnly ? process.status === "exited" : process.status !== "exited"
   );
   const rows = [
     ["AGENT", "JOB", "STATUS", "PIDS", "COMMAND"],
-    ...processes.map((process) => [
+    ...visible.map((process) => [
       process.agentId,
       process.id.split("-")[0] ?? process.id,
       process.status,
@@ -219,12 +232,12 @@ async function kill(agentId: string | undefined, jobId: string | undefined): Pro
   if (agentId === undefined || jobId === undefined) {
     throw new Error("usage: raf kill <agent> <job-id> [mountpoint]");
   }
-  const response = await bridgeControl({ action: "kill", agentId, jobId });
+  const response = await bridgeControl(mountRoot, { action: "kill", agentId, jobId });
   if (response.killed !== true) throw new Error(`background process not found: ${agentId}/${jobId}`);
   process.stdout.write(`killed ${agentId}/${jobId}\n`);
 }
 
-async function bridgeControl(request: unknown): Promise<{
+async function bridgeControl(targetMountRoot: string, request: unknown): Promise<{
   readonly processes?: ReadonlyArray<{
     readonly agentId: string;
     readonly id: string;
@@ -234,7 +247,7 @@ async function bridgeControl(request: unknown): Promise<{
   }>;
   readonly killed?: boolean;
 }> {
-  const canonical = await canonicalPath(mountRoot);
+  const canonical = await canonicalPath(targetMountRoot);
   const stateRoot = stateRootForMount(canonical);
   const socketPath = join(stateRoot, ".raf", "bridge.sock");
   return new Promise((resolveResponse, reject) => {
@@ -264,7 +277,7 @@ async function bridgeControl(request: unknown): Promise<{
   });
 }
 
-async function currentMountRoot(): Promise<string> {
+async function currentMountRoot(): Promise<string | undefined> {
   let current = resolve(".");
   while (true) {
     const stateRoot = join(dirname(current), ".rafstate", basename(current));
@@ -279,9 +292,22 @@ async function currentMountRoot(): Promise<string> {
       // Keep walking toward the filesystem root.
     }
     const parent = dirname(current);
-    if (parent === current) return "./mount";
+    if (parent === current) return undefined;
     current = parent;
   }
+}
+
+async function rafMounts(): Promise<Array<{ readonly stateRoot: string; readonly mountRoot: string }>> {
+  const mountOutput = (await promisify(execFile)("/sbin/mount")).stdout;
+  const mounts: Array<{ readonly stateRoot: string; readonly mountRoot: string }> = [];
+  for (const candidate of macFuseMountpoints(mountOutput)) {
+    const stateRoot = stateRootForMount(candidate);
+    const metadata = await readMountMetadata(stateRoot);
+    if (metadata !== undefined && metadata.mountRoot === candidate) {
+      mounts.push({ stateRoot, mountRoot: candidate });
+    }
+  }
+  return mounts;
 }
 
 function formatColumns(row: readonly string[], widths: readonly number[]): string {
