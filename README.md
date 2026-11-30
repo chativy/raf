@@ -70,18 +70,53 @@ Runtime locations:
 
 ## Install
 
-Homebrew:
+Install macFUSE 5.3 or newer and enable its FSKit extension in System Settings
+before installing RAF.
+
+### Homebrew
 
 ```bash
 brew tap chativy/raf https://github.com/chativy/raf
 brew install chativy/raf/raf
 ```
 
-Release tarball:
+Upgrade with:
+
+```bash
+brew upgrade chativy/raf/raf
+```
+
+### Release tarball
 
 ```bash
 curl -LO https://github.com/chativy/raf/releases/download/v0.1.0/chativy-raf-0.1.0.tgz
 npm install -g ./chativy-raf-0.1.0.tgz
+```
+
+For a tarball already on disk:
+
+```bash
+npm install -g /path/to/chativy-raf-0.1.0.tgz
+```
+
+### Source checkout
+
+Go 1.25 or newer is required for a source checkout.
+
+```bash
+git clone https://github.com/chativy/raf.git
+cd raf
+npm install --ignore-scripts
+./raf mount
+```
+
+### First launch
+
+After installation, start a mount:
+
+```bash
+raf mount
+raf list
 ```
 
 The package includes universal macOS arm64/amd64 `rafd` and `raf-exec`
