@@ -6,7 +6,11 @@ import { parseArgs } from "node:util";
 import { backingAgentDir, sessionDir } from "./paths.ts";
 
 export async function clearAgentFiles(stateRoot: string, agentId: string): Promise<void> {
-  await clearDirectory(sessionDir(stateRoot, agentId));
+  try {
+    await clearDirectory(sessionDir(stateRoot, agentId));
+  } catch (error) {
+    if (!isPermissionDenied(error)) throw error;
+  }
   try {
     await clearDirectory(backingAgentDir(stateRoot, agentId));
   } catch (error) {

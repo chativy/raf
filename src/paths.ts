@@ -1,4 +1,4 @@
-// Canonical paths shared by bridge, workers, and mounted agent views.
+// Canonical paths shared by the bridge, helper processes, and mounted agent views.
 import { join } from "node:path";
 
 export function storageRelative(agentId: string): string {

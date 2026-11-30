@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { Bridge } from "../src/bridge.ts";
 
-test("bridge routes a journal prompt to a Durable worker", { timeout: 15_000 }, async () => {
+test("bridge routes a journal prompt to an agent runtime", { timeout: 15_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), "raf-bridge-"));
   const stateRoot = join(root, "state");
   const mountRoot = join(root, "mount");
@@ -69,13 +69,22 @@ test("bridge waits when the state root has no agents yet", async () => {
   await running;
 });
 
-test("bridge keeps running when a worker cannot start", async () => {
+test("bridge runs agent orchestration when the tool helper is unavailable", async () => {
   const root = await mkdtemp(join(tmpdir(), "raf-worker-failure-"));
   const stateRoot = join(root, "state");
   const mountRoot = join(root, "mount");
   const agentId = "agent-1";
   const agentDir = join(mountRoot, "agents", agentId);
   await mkdir(agentDir, { recursive: true });
+  await writeFile(
+    join(agentDir, "config.json"),
+    JSON.stringify({
+      version: 1,
+      mode: "one-shot",
+      model: { provider: "faux", modelId: "faux-1" },
+      skills: "agent-only",
+    }),
+  );
   await mkdir(join(stateRoot, ".raf"), { recursive: true });
   await writeFile(
     join(stateRoot, ".raf", "identities.json"),
@@ -97,6 +106,8 @@ test("bridge keeps running when a worker cannot start", async () => {
     })}\n`,
   );
 
+  const previous = process.env.RAF_TEST_RESPONSE;
+  process.env.RAF_TEST_RESPONSE = "Local answer.";
   const bridge = new Bridge({
     stateRoot,
     mountRoot,
@@ -105,10 +116,12 @@ test("bridge keeps running when a worker cannot start", async () => {
   });
   const running = bridge.run();
   try {
-    await waitForContent(join(agentDir, "status.json"), '"status": "failed"');
+    await waitForContent(join(agentDir, "response.md"), "Local answer.");
   } finally {
     await bridge.stop();
     await running;
+    if (previous === undefined) delete process.env.RAF_TEST_RESPONSE;
+    else process.env.RAF_TEST_RESPONSE = previous;
   }
 });
 

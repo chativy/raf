@@ -14,6 +14,7 @@ import {
   Harness,
   LiveDoc,
   type DocumentWatch,
+  type Extension,
   type LiveState,
   type NestedToolSlot,
   section,
@@ -22,6 +23,7 @@ import {
   type TaskId,
   type ToolSlot,
 } from "@earendil-works/pi-durable";
+import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { CodingTools } from "@earendil-works/pi-durable/tools";
 import { openNodeJsonlStorage } from "@earendil-works/pi-durable/storage/jsonl/node";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
@@ -48,6 +50,8 @@ type DurableAgentOptions = {
   readonly identity: AgentIdentity;
   readonly config: AgentConfig;
   readonly models: Models;
+  readonly codingTools?: Extension;
+  readonly envFactory?: (cwd: string) => ExecutionEnv | undefined;
 };
 
 type InquiryState = {
@@ -153,7 +157,7 @@ export class DurableAgent {
       },
     });
     const skills = await discoverSkills(agentDir, options.config.skills ?? "all");
-    registry.install(CodingTools);
+    registry.install(options.codingTools ?? CodingTools);
     registry.install(
       defineExtension({
         name: "raf",
@@ -175,12 +179,15 @@ export class DurableAgent {
     );
 
     const storage = await openNodeJsonlStorage(sessionDir(options.stateRoot, options.agentId), context);
+    const envFactory = options.envFactory;
     const harness = await Harness.open(
       storage,
       {
         models: options.models,
         registry,
-        env: () => new NodeExecutionEnv({ cwd: workDir }),
+        env: envFactory === undefined
+          ? () => new NodeExecutionEnv({ cwd: workDir })
+          : () => envFactory(workDir),
         onReport: (report) => {
           process.stderr.write(`[${options.agentId}] durable report: ${report.kind}\n`);
         },

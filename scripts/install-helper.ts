@@ -1,4 +1,4 @@
-// Install the root-owned setuid worker launcher used for agent execution identities.
+// Install the root-owned setuid launcher used for temporary agent execution identities.
 import { execFileSync } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";

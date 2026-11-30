@@ -143,8 +143,7 @@ func (c *controller) removeAgentFiles(agentPath string, record identity.Record) 
 		if err := removeAgentDirectory(agent.StoragePath(c.agentsRoot, agentPath)); err != nil {
 			return fmt.Errorf("remove agent workspace directory: %w", err)
 		}
-		if err := os.Remove(filepath.Join(stateRoot, ".raf", "sessions", agent.StorageRelative(agentPath))); err != nil &&
-			!errors.Is(err, os.ErrNotExist) {
+		if err := removeAgentDirectory(filepath.Join(stateRoot, ".raf", "sessions", agent.StorageRelative(agentPath))); err != nil {
 			return fmt.Errorf("remove agent session directory: %w", err)
 		}
 		return nil

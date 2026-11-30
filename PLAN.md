@@ -88,10 +88,11 @@ Creation permission and ownership are separate:
   modify or send input to the child.
 - A child cannot access its parent or siblings.
 
-The bridge launches workloads through the installed setuid
+The bridge owns all agent runtimes in one process. It launches coding tools
+through the installed setuid
 `/usr/local/libexec/raf-exec`. The helper accepts no arbitrary command:
-it derives the agent path from state, validates the identity range, prepares the
-agent session, and starts the trusted worker with the allocated UID/GID. The
+it derives the agent path from state, validates the identity range, and starts a
+trusted temporary tool runner with the allocated UID/GID. The
 macFUSE daemon and bridge always run as the normal user.
 
 FSKit currently mounts with `noowners`. The daemon returns the allocated UID
@@ -132,7 +133,7 @@ select the lower directory. The logical agent config resolves from
 uses the agent-local working set, where user-created files and config live
 directly in `upper/`.
 
-If no config exists, the worker uses defaults and resolves the model from
+If no config exists, the runtime uses defaults and resolves the model from
 `RAF_MODEL_*` or `ANTHROPIC_MODEL`. A non-empty `prompt` in the
 selected template is copied to the agent root and committed when `.template`
 closes.
@@ -160,7 +161,7 @@ runs with the agent directory as cwd. It receives the standard state arguments
 and matching `RAF_*` environment variables.
 
 Worker-bound configuration (`model`, `tools`, and `skills`) is fixed when the
-worker starts. `stateCommands` is re-read from the logical config on every
+runtime starts. `stateCommands` is re-read from the logical config on every
 status transition, so hook changes apply from the next transition.
 
 The cached overlay records the `.template` bootstrap and effective config
@@ -215,7 +216,7 @@ handle boundaries, which can be shared across concurrent writers.
 `cancel` is visible only for `queued`, `running`, or `waiting`. A non-empty
 write-close supplies the cancellation reason; an empty write uses `user
 canceled`. The daemon records `status=canceled`, appends a cancel event, and
-the bridge aborts the active Durable conversation before stopping its worker.
+the bridge aborts the active Durable conversation before closing its runtime.
 
 ### inquiry
 
@@ -304,8 +305,8 @@ Each agent is a Pi Durable conversation. The prompt creates the primary run.
 
 The TypeScript bridge owns a durable cursor over
 `.raf/events.jsonl`. A complete JSONL record is acknowledged only after
-its event is dispatched. Each active agent has one persistent worker process
-speaking JSON lines over stdin/stdout.
+it is admitted by the bridge. One bridge process owns every agent's Durable
+runtime and session; coding tool calls use short-lived helper processes.
 
 `raf mount` builds and launches the Go mount controller. The controller mounts
 the filesystem, starts the bridge, checks it before event dispatch and every
@@ -314,15 +315,15 @@ bridge before unmounting. The launcher only provides fallback mountpoint and
 bridge-lock cleanup.
 
 - Prompt and input event IDs are Durable `requestId` values.
-- The worker opens JSONL storage under `.raf/sessions/`.
+- The bridge opens JSONL storage under `.raf/sessions/`.
 - `LiveDoc` updates `response.md`; committed tool start, status, and end records
   append to `response.jsonl`.
 - Settled submissions append answers and write `done` when all active work ends.
 - `ask_user` writes the hidden current question, exposes it through the
   read-only `inquiry` view, records the question in `response.jsonl`, parks on a
   typed Durable signal, and wakes when `input` submits its answer.
-- Workers are launched through `raf-exec` when a privileged launch path
-  is configured.
+- Coding tools are launched through `raf-exec` when a privileged launch path is
+  configured.
 
 ## Skills
 

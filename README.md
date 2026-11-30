@@ -22,11 +22,12 @@ Implemented:
 - `.template` bootstrap and template-provided `config.json`
 - status records and live nested `by-status/` views
 - privileged `raf-exec` launcher for agent UIDs
-- Pi Durable bridge with persistent cursors and per-agent workers
+- single Pi Durable bridge process with in-memory runtimes for all agents
+- temporary agent-UID helper processes for coding tool calls
 - `response.jsonl`, `response.md`, `inquiry`, and `done` integration
 
-The bridge consumes `<state-root>/.raf/events.jsonl`; the Go daemon
-owns filesystem events and the TypeScript worker owns Durable sessions.
+The bridge consumes `<state-root>/.raf/events.jsonl`; the Go daemon owns
+filesystem events and the TypeScript bridge owns Durable sessions and runtimes.
 
 ## Helpers and Runtime
 
@@ -34,9 +35,10 @@ owns filesystem events and the TypeScript worker owns Durable sessions.
 | --- | --- |
 | `raf` | Public command for `mount`, `unmount`, and `list`. |
 | `rafd mount` | Internal detached mount controller that owns the bridge lifecycle. |
-| `src/main.ts` | TypeScript bridge routing journal events to per-agent workers. |
-| `src/worker.ts` | Persistent Durable worker owning one agent conversation. |
-| `/usr/local/libexec/raf-exec` | Root-owned setuid helper that validates a worker launch and drops to the agent UID/GID. |
+| `src/main.ts` | TypeScript bridge owning Durable runtimes for all agents. |
+| `src/tool-runner.ts` | Short-lived coding tool executor launched under an agent UID. |
+| `src/session-acl.ts` | Grants the bridge access to an agent-owned legacy session directory. |
+| `/usr/local/libexec/raf-exec` | Root-owned setuid helper that launches tool and session-access processes under the agent UID/GID. |
 | macFUSE FSKit extension | macOS kernel integration used by `rafd`. |
 
 Runtime locations:
@@ -141,7 +143,7 @@ fallback bridge-lock and mountpoint cleanup. A `mkdir` failure caused by stale
 mount state triggers recovery and one retry.
 
 The helper installer is a one-time step. Do not run `raf mount` with `sudo`:
-macFUSE FSKit is registered for the normal user, while only the worker helper
+macFUSE FSKit is registered for the normal user, while only the execution helper
 needs root privileges.
 
 ```bash
@@ -173,7 +175,7 @@ The template files form the read-only lower layer. The logical agent
 `config.json` is read from `upper/config.json` first and from the template
 second. A template may omit `config.json`; in that case the user creates
 `config.json` directly in the agent root, which stores it in `upper/config.json`.
-If no config exists, the worker uses the config defaults and resolves the model
+If no config exists, the agent runtime uses the config defaults and resolves the model
 from the environment.
 A relative template path resolves from the agent directory, and `~/` expands to
 the home directory. The bootstrap is selected from the trimmed contents of
@@ -234,8 +236,8 @@ with a direct write or atomic rename are picked up on the next agent view access
 | `version` | `1` | `1` | Only config schema version 1 is supported. |
 | `mode` | `"one-shot"`, `"interactive"` | `"one-shot"` | Both modes currently use the same prompt/input event model. |
 | `skills` | `"all"`, `"agent-only"`, `"system-only"` | `"all"` | Selects system skills, agent skills, or both. |
-| `maxTurns` | Integer `>= 0` | `0` | Validated and retained for the future turn limit; the current worker does not forward it to Durable yet. |
-| `tools` | Unique non-empty strings | `["shell", "read", "image", "write"]` | Parsed and validated; the current worker installs the built-in coding tools. |
+| `maxTurns` | Integer `>= 0` | `0` | Validated and retained for the future turn limit; the current runtime does not forward it to Durable yet. |
+| `tools` | Unique non-empty strings | `["shell", "read", "image", "write"]` | Parsed and validated; the current runtime installs helper-backed coding tools. |
 | `model.provider` | `"openai"`, `"anthropic"` | `RAF_MODEL_PROVIDER`, otherwise `"anthropic"` when `ANTHROPIC_MODEL` is set, else `"openai"` | Selects the installed provider. |
 | `model.modelId` | Non-empty string | `RAF_MODEL_ID` or `ANTHROPIC_MODEL` | Required here or through the environment. |
 | `model.thinkingLevel` | `"off"`, `"minimal"`, `"low"`, `"medium"`, `"high"`, `"xhigh"`, `"max"` | Omitted or generated as `"medium"` | Passed to Durable when present. |
@@ -322,9 +324,9 @@ items are fixed arguments. No shell parsing is performed.
 
 `stateCommands` is reloaded from the current logical `config.json` for every
 status transition. Hook edits therefore apply from the next transition without
-restarting the worker. Worker-bound settings such as `model`, `tools`, and
-`skills` remain pinned to the worker generation; changing them requires a new
-worker or bridge restart.
+restarting the runtime. Runtime-bound settings such as `model`, `tools`, and
+`skills` remain pinned to the agent runtime generation; changing them requires
+a new runtime or bridge restart.
 
 Status transitions can run commands configured in `stateCommands`. Commands
 run with the agent directory as cwd and receive `--agent`, `--state`,
@@ -376,9 +378,9 @@ The allocated owner is recorded in `status.json`:
 ```
 
 The installed helper is root-owned and setuid. It accepts only a state root,
-mount root, agent path, Node executable, and worker script. It reads the agent UID
-from `.raf/identities.json` and drops privileges before starting the
-worker.
+mount root, agent path, Node executable, and trusted execution script. It reads the
+agent UID from `.raf/identities.json` and drops privileges before starting a
+short-lived tool or session-access process.
 
 ```bash
 sudo npm run install-helper
@@ -454,10 +456,10 @@ printf '%s\n' 'stop requested' > mount/agents/agent-001/cancel
 | --- | --- |
 | `setup` | Agent creation or discovery; an empty prompt also leaves the agent in setup. |
 | `queued` | Non-empty `prompt` write-close. |
-| `running` | The bridge dispatches a prompt or input to the worker, or an inquiry answer resumes it. |
+| `running` | The bridge dispatches a prompt or input to the agent runtime, or an inquiry answer resumes it. |
 | `waiting` | `ask_user` or a tool parked in a waiting/sleeping state. |
 | `done` | Every active submission settled successfully. |
-| `failed` | Prompt/config/reference validation error, worker launch failure, or model/tool exception. |
+| `failed` | Prompt/config/reference validation error, runtime failure, or model/tool exception. |
 | `canceled` | Writing and closing `cancel` while the agent is active. |
 
 `done`, `failed`, and `canceled` are terminal. A new input can reactivate a
@@ -466,8 +468,9 @@ writing an empty cancel file uses `user canceled` as the reason.
 
 ## Bridge
 
-The bridge tails committed events and starts one persistent worker per agent.
-Workers use JSONL Durable storage under
+The bridge tails committed events in one process and owns a Durable runtime per
+agent. Coding tool calls run in temporary `raf-exec` processes under the calling
+agent UID. Runtimes use JSONL Durable storage under
 `<state-root>/.raf/sessions/`.
 
 Supported provider names are currently `openai` and `anthropic`. The Anthropic
@@ -480,7 +483,7 @@ direnv exec .. ./raf mount
 Anthropic-compatible endpoints can be selected by `model.baseUrl` in
 `config.json`, or by `ANTHROPIC_BASE_URL`/`ANTHROPIC_MODEL` in the environment.
 `direnv exec ..` loads the parent `.envrc` so `ANTHROPIC_AUTH_TOKEN` is available
-to both the bridge and workers.
+to both the bridge and its temporary helper processes.
 
 Prompts and follow-up inputs are submitted with their event ID as the Durable
 `requestId`. Worker output is written to:
@@ -502,9 +505,9 @@ remains in `response.jsonl`.
 Use `response.md` for the current answer and `response.jsonl` when earlier
 answers, tool calls, inquiries, or errors are needed.
 
-When `/usr/local/libexec/raf-exec` exists, the bridge uses it
-automatically. Without the helper, workers run under the bridge process UID for
-development.
+When `/usr/local/libexec/raf-exec` exists, the bridge uses it automatically for
+tool calls. Without the helper, coding tools run directly under the bridge
+process UID for development.
 For split debugging, `npm run bridge -- --state-root ./.rafstate/mount --mount-root ./mount`
 starts only the bridge.
 

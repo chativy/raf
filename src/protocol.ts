@@ -1,4 +1,4 @@
-// Shared JSON-lines protocol between the bridge daemon and one agent worker.
+// Shared RAF event and agent configuration types.
 export type JournalEvent = {
   readonly id: string;
   readonly kind: "prompt" | "input" | "answer" | "cancel";
@@ -10,25 +10,6 @@ export type JournalEvent = {
   readonly textSha256?: string;
   readonly inquiryId?: string;
   readonly createdAt: string;
-};
-
-export type WorkerCommand =
-  | { readonly type: "prompt"; readonly event: JournalEvent }
-  | { readonly type: "input"; readonly event: JournalEvent }
-  | { readonly type: "answer"; readonly event: JournalEvent }
-  | { readonly type: "cancel" }
-  | { readonly type: "stop" };
-
-export type WorkerMessage =
-  | { readonly type: "ready"; readonly agentId: string }
-  | { readonly type: "log"; readonly level: "info" | "error"; readonly message: string }
-  | { readonly type: "settled"; readonly eventId: string; readonly status: "done" | "failed" }
-  | { readonly type: "stopped" };
-
-export type WorkerOptions = {
-  readonly stateRoot: string;
-  readonly mountRoot: string;
-  readonly agentId: string;
 };
 
 export type AgentConfig = {

@@ -1,13 +1,17 @@
-// The bridge tails committed filesystem events and routes them to one durable worker per agent.
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { access, chmod, chown, mkdir, open, readFile, stat, unlink } from "node:fs/promises";
+// The bridge owns all agent runtimes in one process and routes tool work through short-lived helpers.
+import { access, mkdir, open, readFile, stat, unlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { JournalTail } from "./journal.ts";
+import { createModels } from "@earendil-works/pi-ai/models";
+import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai/providers/faux";
+import { DurableAgent } from "./durable-agent.ts";
+import { createHelperCodingTools } from "./helper-tools.ts";
 import { readIdentity } from "./identity.ts";
+import { JournalTail } from "./journal.ts";
+import { createProductionModels, resolveModelConfig } from "./models.ts";
 import { backingAgentDir, inquiryDataPath, mountedAgentDir, sessionDir } from "./paths.ts";
-import type { AgentConfig, AgentIdentity, JournalEvent, WorkerCommand, WorkerMessage } from "./protocol.ts";
+import type { AgentConfig, AgentIdentity, JournalEvent } from "./protocol.ts";
+import { ensureSessionAccess } from "./session-access.ts";
 import { StateFiles } from "./state-files.ts";
 
 const INSTALLED_HELPER = "/usr/local/libexec/raf-exec";
@@ -17,7 +21,6 @@ export type BridgeOptions = {
   readonly mountRoot: string;
   readonly execPath?: string;
   readonly pollMs?: number;
-  readonly workerPath?: string;
   readonly useInstalledHelper?: boolean;
   readonly workerNodePath?: string;
 };
@@ -27,10 +30,17 @@ type AgentDirectoryIdentity = {
   readonly ino: number;
 };
 
+type AgentRuntime = {
+  readonly agent: DurableAgent;
+  readonly directory: AgentDirectoryIdentity;
+};
+
 export class Bridge {
   readonly #options: BridgeOptions;
   readonly #tail: JournalTail;
-  readonly #workers = new Map<string, AgentWorker>();
+  readonly #agents = new Map<string, AgentRuntime>();
+  readonly #opening = new Map<string, Promise<AgentRuntime>>();
+  readonly #operations = new Set<Promise<void>>();
   readonly #lockPath: string;
   #stopped = false;
 
@@ -49,9 +59,9 @@ export class Bridge {
       await this.#recoverActiveAgents();
       while (!this.#stopped) {
         const batch = await this.#tail.read();
-        for (const event of batch.events) await this.#handle(event);
+        for (const event of batch.events) this.#enqueue(event);
         await batch.commit();
-        await new Promise((resolve) => setTimeout(resolve, this.#options.pollMs ?? 200));
+        await new Promise((resolveWait) => setTimeout(resolveWait, this.#options.pollMs ?? 200));
       }
     } finally {
       await this.stop();
@@ -61,71 +71,111 @@ export class Bridge {
 
   async stop(): Promise<void> {
     this.#stopped = true;
-    await Promise.allSettled([...this.#workers.values()].map((worker) => worker.stop()));
-    this.#workers.clear();
+    await Promise.allSettled([...this.#operations]);
+    await Promise.allSettled([...this.#agents.values()].map((runtime) => runtime.agent.close()));
+    this.#agents.clear();
+  }
+
+  #enqueue(event: JournalEvent): void {
+    const operation = this.#handle(event)
+      .catch((error: unknown) => this.#markWorkerFailure(event.agentId, error))
+      .finally(() => this.#operations.delete(operation));
+    this.#operations.add(operation);
   }
 
   async #handle(event: JournalEvent): Promise<void> {
     if (event.kind === "cancel") {
-      await this.#workers.get(event.agentId)?.cancel();
+      const runtime = this.#agents.get(event.agentId);
+      if (runtime !== undefined) {
+        await runtime.agent.cancel();
+        await runtime.agent.close();
+        this.#agents.delete(event.agentId);
+      }
       return;
     }
-    try {
-      const existing = this.#workers.get(event.agentId);
-      const worker = existing ?? (await this.#workerFor(event.agentId));
-      if (event.kind === "answer") {
-        await worker.answer(event);
-      } else {
-        await worker.send({ type: event.kind, event });
-      }
-    } catch (error) {
-      await this.#markWorkerFailure(event.agentId, error);
+    const runtime = await this.#agentFor(event.agentId);
+    if (event.kind === "answer") {
+      await runtime.agent.answer(event);
+      return;
     }
+    const status = await runtime.agent.submit(event);
+    process.stdout.write(`[${event.agentId}] ${event.id}: ${status}\n`);
   }
 
-  async #workerFor(agentId: string): Promise<AgentWorker> {
-    const existing = this.#workers.get(agentId);
-    if (existing?.alive && (await existing.matchesAgentDirectory())) return existing;
+  async #agentFor(agentId: string): Promise<AgentRuntime> {
+    const existing = this.#agents.get(agentId);
+    if (
+      existing !== undefined &&
+      (await matchesDirectory(mountedAgentDir(this.#options.mountRoot, agentId), existing.directory))
+    ) {
+      return existing;
+    }
     if (existing !== undefined) {
-      await existing.stop();
-      if (this.#workers.get(agentId) === existing) this.#workers.delete(agentId);
+      await existing.agent.close();
+      this.#agents.delete(agentId);
     }
+    const opening = this.#opening.get(agentId);
+    if (opening !== undefined) return opening;
+    const operation = this.#openAgent(agentId).finally(() => this.#opening.delete(agentId));
+    this.#opening.set(agentId, operation);
+    return operation;
+  }
+
+  async #openAgent(agentId: string): Promise<AgentRuntime> {
     const identity = await readIdentity(this.#options.stateRoot, agentId);
-    const agentDirectory = await directoryIdentity(mountedAgentDir(this.#options.mountRoot, agentId));
-    const workerPath =
-      this.#options.workerPath ?? fileURLToPath(new URL("./worker.ts", import.meta.url));
-    const execPath =
-      this.#options.execPath ??
-      (this.#options.useInstalledHelper !== false &&
-      process.env.RAF_DISABLE_HELPER !== "1" &&
-      (await helperAvailable())
-        ? INSTALLED_HELPER
-        : undefined);
-    if (execPath === undefined) {
-      await prepareSession(this.#options.stateRoot, agentId, identity, process.geteuid?.() === 0);
-    }
-    const worker = new AgentWorker(
+    const agentDir = mountedAgentDir(this.#options.mountRoot, agentId);
+    const directory = await directoryIdentity(agentDir);
+    await prepareSession(this.#options.stateRoot, agentId);
+    const execPath = await this.#helperPath();
+    await ensureSessionAccess({
+      stateRoot: this.#options.stateRoot,
+      mountRoot: this.#options.mountRoot,
+      agentId,
+      ...(execPath === undefined ? {} : { execPath }),
+      ...(execPath === undefined ? {} : { nodePath: await helperNodePath() }),
+    });
+    const config = await readConfig(agentDir);
+    const model = resolveModelConfig(config);
+    const models =
+      process.env.RAF_TEST_RESPONSE === undefined
+        ? createProductionModels(model.provider, model)
+        : createTestModels(process.env.RAF_TEST_RESPONSE);
+    const agent = await DurableAgent.open({
+      stateRoot: this.#options.stateRoot,
+      mountRoot: this.#options.mountRoot,
       agentId,
       identity,
-      {
-        ...this.#options,
+      config,
+      models,
+      codingTools: createHelperCodingTools({
+        stateRoot: this.#options.stateRoot,
+        mountRoot: this.#options.mountRoot,
+        agentId,
+        cwd: join(agentDir, "work"),
         ...(execPath === undefined ? {} : { execPath }),
-        ...(execPath === undefined ? {} : { workerNodePath: await helperNodePath() }),
-      },
-      workerPath,
-      agentDirectory,
-    );
-    this.#workers.set(agentId, worker);
-    worker.onExit(() => {
-      if (this.#workers.get(agentId) === worker) this.#workers.delete(agentId);
+        ...(execPath === undefined ? {} : { nodePath: await helperNodePath() }),
+        ...(execPath === undefined
+          ? {}
+          : { workerPath: fileURLToPath(new URL("./tool-runner.ts", import.meta.url)) }),
+      }),
+      envFactory: () => undefined,
     });
-    try {
-      await worker.ready();
-    } catch (error) {
-      if (this.#workers.get(agentId) === worker) this.#workers.delete(agentId);
-      throw error;
+    agent.startLiveUpdates();
+    const runtime = { agent, directory };
+    this.#agents.set(agentId, runtime);
+    return runtime;
+  }
+
+  async #helperPath(): Promise<string | undefined> {
+    if (this.#options.execPath !== undefined) return this.#options.execPath;
+    if (
+      this.#options.useInstalledHelper === false ||
+      process.env.RAF_DISABLE_HELPER === "1" ||
+      !(await helperAvailable())
+    ) {
+      return undefined;
     }
-    return worker;
+    return INSTALLED_HELPER;
   }
 
   async #recoverActiveAgents(): Promise<void> {
@@ -146,21 +196,17 @@ export class Bridge {
         if (status.status !== "queued" && status.status !== "running" && status.status !== "waiting") {
           continue;
         }
-        try {
-          const worker = await this.#workerFor(identity.path);
-          if (status.status === "queued") {
-            const event = await this.#committedPrompt(identity.path);
-            if (event === undefined) {
-              process.stderr.write(`[bridge] ${identity.path}: queued prompt was not found in the committed journal\n`);
-            } else {
-              await worker.send({ type: "prompt", event });
-            }
+        const runtime = await this.#agentFor(identity.path);
+        if (status.status === "queued") {
+          const event = await this.#committedPrompt(identity.path);
+          if (event === undefined) {
+            process.stderr.write(`[bridge] ${identity.path}: queued prompt was not found in the committed journal\n`);
+          } else {
+            await runtime.agent.submit(event);
           }
-        } catch (error) {
-          await this.#markWorkerFailure(identity.path, error);
         }
       } catch (error) {
-        if (!isMissing(error)) throw error;
+        if (!isMissing(error)) await this.#markWorkerFailure(identity.path, error);
       }
     }
   }
@@ -191,20 +237,16 @@ export class Bridge {
   }
 
   async #markWorkerFailure(agentId: string, error: unknown): Promise<void> {
-    const message = `unable to start agent worker: ${errorText(error)}`;
+    const message = `unable to process agent event: ${errorText(error)}`;
     process.stderr.write(`[bridge] ${agentId}: ${message}\n`);
     try {
       const identity = await readIdentity(this.#options.stateRoot, agentId);
       const agentDir = mountedAgentDir(this.#options.mountRoot, agentId);
-      const config = await readFile(join(agentDir, "config.json"), "utf8").then(
-        (data) => JSON.parse(data) as AgentConfig,
-        () => undefined,
-      );
       const stateFiles = new StateFiles(
         agentDir,
         inquiryDataPath(this.#options.stateRoot, agentId),
         identity,
-        config,
+        await readConfig(agentDir),
       );
       await stateFiles.writeStatus("failed", message);
     } catch (statusError) {
@@ -233,178 +275,19 @@ export class Bridge {
   }
 }
 
-class AgentWorker {
-  readonly #agentId: string;
-  readonly #process: ChildProcessWithoutNullStreams;
-  readonly #agentDirectoryPath: string;
-  readonly #agentDirectory: AgentDirectoryIdentity;
-  readonly #ready: Promise<void>;
-  #resolveReady!: () => void;
-  #rejectReady!: (error: Error) => void;
-  #seenReady = false;
-  #stopped = false;
-  #exitHandlers: readonly (() => void)[] = [];
+async function prepareSession(stateRoot: string, agentId: string): Promise<void> {
+  const root = join(stateRoot, ".raf", "sessions");
+  await mkdir(join(stateRoot, ".raf"), { recursive: true, mode: 0o711 });
+  await mkdir(root, { recursive: true, mode: 0o711 });
+  await mkdir(sessionDir(stateRoot, agentId), { recursive: true, mode: 0o700 });
+}
 
-  constructor(
-    agentId: string,
-    identity: AgentIdentity,
-    options: BridgeOptions,
-    workerPath: string,
-    agentDirectory: AgentDirectoryIdentity,
-  ) {
-    this.#agentId = agentId;
-    this.#agentDirectoryPath = mountedAgentDir(options.mountRoot, agentId);
-    this.#agentDirectory = agentDirectory;
-    this.#ready = new Promise((resolve, reject) => {
-      this.#resolveReady = resolve;
-      this.#rejectReady = reject;
-    });
-    const workerArgs = [
-      "--experimental-strip-types",
-      workerPath,
-      "--state-root",
-      options.stateRoot,
-      "--mount-root",
-      options.mountRoot,
-      "--agent",
-      agentId,
-      "--uid",
-      String(identity.uid),
-      "--gid",
-      String(identity.gid),
-      "--creator-uid",
-      String(identity.creatorUid),
-      ...(identity.creatorAgent === undefined ? [] : ["--creator-agent", identity.creatorAgent]),
-    ];
-    const command = options.execPath;
-    const child =
-      command === undefined
-        ? spawn(process.execPath, workerArgs, {
-            cwd: mountedAgentDir(options.mountRoot, agentId),
-            stdio: "pipe",
-          })
-        : spawn(
-            command,
-            [
-              "--state-root",
-              options.stateRoot,
-              "--mount-root",
-              options.mountRoot,
-              "--agent",
-              agentId,
-              "--node",
-              options.workerNodePath ?? process.execPath,
-              "--worker",
-              workerPath,
-            ],
-            { stdio: "pipe" },
-          );
-    this.#process = child;
-    child.stdin.on("error", () => {});
-    createInterface({ input: child.stdout }).on("line", (line) => this.#message(line));
-    createInterface({ input: child.stderr }).on("line", (line) => {
-      process.stderr.write(`[${agentId}] ${line}\n`);
-    });
-    child.once("error", (error) => this.#rejectReady(error));
-    child.once("exit", (code, signal) => {
-      if (!this.#seenReady) {
-        this.#rejectReady(new Error(`worker exited before ready (${code ?? signal ?? "unknown"})`));
-      }
-      if (!this.#stopped && code !== 0) {
-        process.stderr.write(`[bridge] worker ${agentId} exited (${code ?? signal ?? "unknown"})\n`);
-      }
-      for (const handler of this.#exitHandlers) handler();
-    });
-  }
-
-  get running(): boolean {
-    return this.alive && !this.#stopped;
-  }
-
-  get alive(): boolean {
-    return this.#process.exitCode === null && !this.#process.killed;
-  }
-
-  ready(): Promise<void> {
-    return this.#ready;
-  }
-
-  async matchesAgentDirectory(): Promise<boolean> {
-    try {
-      const current = await directoryIdentity(this.#agentDirectoryPath);
-      return current.dev === this.#agentDirectory.dev && current.ino === this.#agentDirectory.ino;
-    } catch {
-      return false;
-    }
-  }
-
-  onExit(handler: () => void): void {
-    this.#exitHandlers = [...this.#exitHandlers, handler];
-  }
-
-  async send(command: WorkerCommand): Promise<void> {
-    await this.#ready;
-    if (!this.running) throw new Error(`worker ${this.#agentId} is not running`);
-    if (!this.#process.stdin.writable) throw new Error(`worker ${this.#agentId} stdin is closed`);
-    this.#process.stdin.write(`${JSON.stringify(command)}\n`);
-  }
-
-  async answer(event: JournalEvent): Promise<void> {
-    await this.send({ type: "answer", event });
-  }
-
-  async stop(): Promise<void> {
-    await this.#terminate({ type: "stop" });
-  }
-
-  async cancel(): Promise<void> {
-    await this.#terminate({ type: "cancel" });
-  }
-
-  async #terminate(command: WorkerCommand): Promise<void> {
-    if (!this.alive) return;
-    this.#stopped = true;
-    if (this.#process.stdin.writable) {
-      this.#process.stdin.write(`${JSON.stringify(command)}\n`);
-    }
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      await Promise.race([
-        new Promise<void>((resolve) => this.#process.once("exit", () => resolve())),
-        new Promise<void>((resolve) => {
-          timer = setTimeout(() => {
-            this.#process.kill("SIGKILL");
-            resolve();
-          }, 5000);
-        }),
-      ]);
-    } finally {
-      if (timer !== undefined) clearTimeout(timer);
-    }
-  }
-
-  #message(line: string): void {
-    let message: WorkerMessage;
-    try {
-      message = JSON.parse(line) as WorkerMessage;
-    } catch {
-      process.stderr.write(`[${this.#agentId}] ${line}\n`);
-      return;
-    }
-    if (message.type === "ready") {
-      this.#seenReady = true;
-      this.#resolveReady();
-      return;
-    }
-    if (message.type === "log") {
-      const write = message.level === "error" ? process.stderr : process.stdout;
-      write.write(`[${this.#agentId}] ${message.message}\n`);
-      return;
-    }
-    if (message.type === "settled") {
-      process.stdout.write(`[${this.#agentId}] ${message.eventId}: ${message.status}\n`);
-    }
-  }
+async function readConfig(agentDir: string): Promise<AgentConfig> {
+  const text = await readFile(join(agentDir, "config.json"), "utf8").catch((error: unknown) => {
+    if (isMissing(error)) return "{}";
+    throw error;
+  });
+  return JSON.parse(text) as AgentConfig;
 }
 
 async function directoryIdentity(path: string): Promise<AgentDirectoryIdentity> {
@@ -412,23 +295,21 @@ async function directoryIdentity(path: string): Promise<AgentDirectoryIdentity> 
   return { dev: info.dev, ino: info.ino };
 }
 
-async function prepareSession(
-  stateRoot: string,
-  agentId: string,
-  identity: AgentIdentity,
-  privileged: boolean,
-): Promise<void> {
-  const root = join(stateRoot, ".raf", "sessions");
-  const controlRoot = join(stateRoot, ".raf");
-  const directory = sessionDir(stateRoot, agentId);
-  await mkdir(controlRoot, { recursive: true, mode: 0o711 });
-  await mkdir(root, { recursive: true, mode: 0o711 });
-  await mkdir(directory, { recursive: true, mode: 0o700 });
-  if (privileged) {
-    await chmod(controlRoot, 0o711);
-    await chmod(root, 0o711);
-    await chown(directory, identity.uid, identity.gid);
+async function matchesDirectory(path: string, expected: AgentDirectoryIdentity): Promise<boolean> {
+  try {
+    const current = await directoryIdentity(path);
+    return current.dev === expected.dev && current.ino === expected.ino;
+  } catch {
+    return false;
   }
+}
+
+function createTestModels(response: string) {
+  const faux = fauxProvider();
+  const models = createModels();
+  models.setProvider(faux.provider);
+  faux.setResponses(response.split("||").map((text) => fauxAssistantMessage(text)));
+  return models;
 }
 
 function isMissing(error: unknown): boolean {
