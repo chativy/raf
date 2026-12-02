@@ -11,6 +11,7 @@ import { parseArgs } from "node:util";
 import { cleanupMountpoint, prepareMountpoint } from "./mount-lifecycle.ts";
 import { macFuseMountpoints, stateRootForMount } from "./raf-mounts.ts";
 import { runAgentChat } from "./agent-tui.ts";
+import { HELPER_NODE_PATH, helperNodeAvailable, helperNodePath } from "../src/node-runtime.ts";
 import {
   daemonMetadataPath,
   mountInstanceName,
@@ -120,6 +121,8 @@ async function mount(): Promise<void> {
     });
   }
 
+  const bridgeNodePath =
+    process.env.RAF_DISABLE_HELPER === "1" ? process.execPath : HELPER_NODE_PATH;
   const log = await open(logPath, "a", 0o600);
   const daemon = spawn(rafdPath, ["mount", stateRoot, preparedMount], {
     cwd: repositoryRoot,
@@ -127,10 +130,10 @@ async function mount(): Promise<void> {
     stdio: ["ignore", log.fd, log.fd],
     env: {
       ...process.env,
-      RAF_BRIDGE_NODE: process.execPath,
+      RAF_BRIDGE_NODE: bridgeNodePath,
       RAF_BRIDGE_SCRIPT: bridgeScript,
       RAF_BUNDLED_SKILLS: join(repositoryRoot, "skills"),
-      RAF_DELETE_NODE: await helperNodePath(),
+      RAF_DELETE_NODE: helperNodePath(),
       RAF_DELETE_SCRIPT: deleteScript,
       RAF_BRIDGE_POLL_MS: values["poll-ms"],
       ...(values.exec === undefined ? {} : { RAF_BRIDGE_EXEC: resolve(values.exec) }),
@@ -174,7 +177,12 @@ async function runtimePath(compiled: string, source: string): Promise<string> {
 
 async function ensureExecutionHelper(): Promise<void> {
   if (process.env.RAF_DISABLE_HELPER === "1") return;
-  if (await validExecutionHelper("/usr/local/libexec/raf-exec")) return;
+  if (
+    (await validExecutionHelper("/usr/local/libexec/raf-exec")) &&
+    (await helperNodeAvailable())
+  ) {
+    return;
+  }
   const extension = import.meta.url.endsWith(".ts") ? ".ts" : ".js";
   process.stdout.write(
     [
@@ -200,8 +208,11 @@ async function ensureExecutionHelper(): Promise<void> {
       "RAF did not mount because helper installation was canceled or failed; run: sudo raf install-helper",
     );
   }
-  if (!(await validExecutionHelper("/usr/local/libexec/raf-exec"))) {
-    throw new Error("RAF did not mount because the execution helper is not root-owned and setuid");
+  if (
+    !(await validExecutionHelper("/usr/local/libexec/raf-exec")) ||
+    !(await helperNodeAvailable())
+  ) {
+    throw new Error("RAF did not mount because the execution runtime is incomplete; rerun: sudo raf install-helper");
   }
 }
 
@@ -228,20 +239,6 @@ async function installHelper(): Promise<void> {
     ],
     { cwd: repositoryRoot, stdio: "inherit" },
   );
-}
-
-async function helperNodePath(): Promise<string> {
-  const configured = process.env.RAF_NODE;
-  if (configured !== undefined && configured !== "") return resolve(configured);
-  for (const candidate of ["/opt/homebrew/bin/node", "/usr/local/bin/node"]) {
-    try {
-      await access(candidate);
-      return candidate;
-    } catch {
-      // Try the next stable Node location.
-    }
-  }
-  return process.execPath;
 }
 
 async function unmount(): Promise<void> {

@@ -1,7 +1,7 @@
 // The bridge owns all agent runtimes in one process and routes tool work through short-lived helpers.
 import { access, chmod, mkdir, open, readFile, stat, unlink } from "node:fs/promises";
 import { createServer, type Server } from "node:net";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { createModels } from "@earendil-works/pi-ai/models";
@@ -12,6 +12,7 @@ import { createHelperCodingTools } from "./helper-tools.ts";
 import { readIdentity } from "./identity.ts";
 import { JournalTail } from "./journal.ts";
 import { createProductionModels, resolveModelConfig } from "./models.ts";
+import { helperNodePath } from "./node-runtime.ts";
 import { backingAgentDir, inquiryDataPath, mountedAgentDir, sessionDir } from "./paths.ts";
 import type { AgentConfig, AgentIdentity, JournalEvent } from "./protocol.ts";
 import { ProcessRegistry } from "./process-registry.ts";
@@ -72,7 +73,7 @@ export class Bridge {
         this.#identities.set(identity.path, identity);
       }
       const execPath = await this.#helperPath();
-      const nodePath = await helperNodePath();
+      const nodePath = helperNodePath();
       const extension = import.meta.url.endsWith(".ts") ? ".ts" : ".js";
       this.#processes = new ProcessRegistry({
         stateRoot: this.#options.stateRoot,
@@ -200,7 +201,7 @@ export class Bridge {
       mountRoot: this.#options.mountRoot,
       agentId,
       ...(execPath === undefined ? {} : { execPath }),
-      ...(execPath === undefined ? {} : { nodePath: await helperNodePath() }),
+      ...(execPath === undefined ? {} : { nodePath: helperNodePath() }),
     });
     const config = await readConfig(agentDir);
     const model = resolveModelConfig(config);
@@ -221,7 +222,7 @@ export class Bridge {
         agentId,
         cwd: join(agentDir, "work"),
         ...(execPath === undefined ? {} : { execPath }),
-        ...(execPath === undefined ? {} : { nodePath: await helperNodePath() }),
+        ...(execPath === undefined ? {} : { nodePath: helperNodePath() }),
         ...(execPath === undefined
           ? {}
           : {
@@ -472,18 +473,4 @@ async function helperAvailable(): Promise<boolean> {
   } catch {
     return false;
   }
-}
-
-async function helperNodePath(): Promise<string> {
-  const configured = process.env.RAF_NODE;
-  if (configured !== undefined && configured !== "") return resolve(configured);
-  for (const candidate of ["/opt/homebrew/bin/node", "/usr/local/bin/node"]) {
-    try {
-      await access(candidate);
-      return candidate;
-    } catch {
-      // Try the next stable Node location.
-    }
-  }
-  return process.execPath;
 }
