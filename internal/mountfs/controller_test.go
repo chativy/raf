@@ -184,8 +184,8 @@ func TestEnsurePhysicalControlsCreatesEmptyBootstrap(t *testing.T) {
 	if info, err := os.Stat(filepath.Join(agentDir, agent.InputFileName)); err != nil || !info.Mode().IsRegular() || info.Size() != 0 {
 		t.Fatalf("input placeholder: info=%v err=%v", info, err)
 	}
-	if data, err := os.ReadFile(filepath.Join(agentDir, agent.CronFileName)); err != nil || string(data) != agent.DefaultCrontab {
-		t.Fatalf("crontab template = %q, %v", data, err)
+	if _, err := os.Stat(filepath.Join(agentDir, agent.CronFileName)); !os.IsNotExist(err) {
+		t.Fatalf("physical crontab shadows the overlay: %v", err)
 	}
 	custom := "*/5 * * * * echo custom\n"
 	if err := os.WriteFile(filepath.Join(agentDir, agent.CronFileName), []byte(custom), 0o600); err != nil {

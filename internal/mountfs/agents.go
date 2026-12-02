@@ -84,6 +84,13 @@ func isConfigTemporaryName(name string) bool {
 	return name == agent.ConfigFileName+"~" || strings.HasPrefix(name, agent.ConfigFileName+".")
 }
 
+func isCrontabTemporaryName(name string) bool {
+	if !strings.HasSuffix(name, ".tmp") && !strings.HasSuffix(name, "~") {
+		return false
+	}
+	return name == agent.CronFileName+"~" || strings.HasPrefix(name, agent.CronFileName+".")
+}
+
 func (n *agentsRootNode) createAgent(ctx context.Context, parentPath, name string, mode uint32, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
 	return createAgentAt(ctx, &n.Inode, n.RootData, n.control, parentPath, name, mode, out)
 }
@@ -382,6 +389,27 @@ func (n *agentNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut)
 	if !authorized && !traversable {
 		return nil, accessDenied()
 	}
+	if isCrontabTemporaryName(name) {
+		if !authorized {
+			return nil, accessDenied()
+		}
+		layers, err := n.control.layersFor(n.agentPath, n.agentDir)
+		if err != nil {
+			return nil, fs.ToErrno(err)
+		}
+		info, err := layers.Stat(name)
+		if err != nil {
+			return nil, fs.ToErrno(err)
+		}
+		child := &overlayNode{
+			relative:    name,
+			overlayRoot: &n.Inode,
+			agentDir:    n.agentDir,
+			agentPath:   n.agentPath,
+			control:     n.control,
+		}
+		return n.NewInode(ctx, child, stableAttr(info)), 0
+	}
 	if isControlTemporaryName(name) && !isConfigTemporaryName(name) {
 		child, errno := n.LoopbackNode.Lookup(ctx, name, out)
 		if errno == 0 {
@@ -421,14 +449,26 @@ func (n *agentNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut)
 		if !authorized {
 			return nil, accessDenied()
 		}
-		if err := n.ensureControlFiles(); err != nil {
+		layers, err := n.control.layersFor(n.agentPath, n.agentDir)
+		if err != nil {
 			return nil, fs.ToErrno(err)
 		}
-		child, errno := n.LoopbackNode.Lookup(ctx, name, out)
-		if errno == 0 {
-			applyOwner(&out.Attr, n.control.owner(n.agentPath))
+		info, err := crontabInfo(layers, n.agentDir)
+		if err != nil {
+			return nil, fs.ToErrno(err)
 		}
-		return child, errno
+		if info == nil {
+			out.Attr.Mode = fuse.S_IFREG | 0o600
+			out.Attr.Size = uint64(len(agent.DefaultCrontab))
+		} else {
+			setEntry(out, info)
+		}
+		applyOwner(&out.Attr, n.control.owner(n.agentPath))
+		return n.NewInode(ctx, &crontabNode{
+			agentDir:  n.agentDir,
+			agentPath: n.agentPath,
+			control:   n.control,
+		}, fs.StableAttr{Mode: fuse.S_IFREG}), 0
 	case agent.CancelFileName:
 		if !n.control.cancelVisible(n.agentDir) {
 			return nil, syscall.ENOENT
@@ -637,6 +677,11 @@ func (n *agentNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
 			resultByName[name] = fuse.DirEntry{Name: name, Mode: mode}
 			continue
 		}
+		if name == agent.CronFileName {
+			mode := uint32(fuse.S_IFREG | 0o600)
+			resultByName[name] = fuse.DirEntry{Name: name, Mode: mode}
+			continue
+		}
 		if name == agent.InputFileName && !n.control.inputVisible(n.agentDir) {
 			continue
 		}
@@ -702,6 +747,33 @@ func (n *agentNode) Create(ctx context.Context, name string, flags uint32, mode 
 	if !n.control.authorized(ctx, n.agentPath, true) {
 		return nil, nil, 0, accessDenied()
 	}
+	if isCrontabTemporaryName(name) {
+		layers, err := n.control.layersFor(n.agentPath, n.agentDir)
+		if err != nil {
+			return nil, nil, 0, fs.ToErrno(err)
+		}
+		file, err := layers.Create(".", name, int(flags), mode)
+		if err != nil {
+			return nil, nil, 0, fs.ToErrno(err)
+		}
+		info, err := layers.Stat(name)
+		if err != nil {
+			file.Close()
+			return nil, nil, 0, fs.ToErrno(err)
+		}
+		child := &overlayNode{
+			relative:    name,
+			overlayRoot: &n.Inode,
+			agentDir:    n.agentDir,
+			agentPath:   n.agentPath,
+			control:     n.control,
+		}
+		inode := n.NewInode(ctx, child, stableAttr(info))
+		return inode,
+			newAuthorizedFile(fs.NewLoopbackFileFromOS(file), n.agentPath, n.control, flags),
+			fuse.FOPEN_DIRECT_IO,
+			0
+	}
 	if isControlTemporaryName(name) && !isConfigTemporaryName(name) {
 		child, handle, fuseFlags, errno := n.LoopbackNode.Create(ctx, name, flags, mode, out)
 		if errno == 0 {
@@ -729,11 +801,31 @@ func (n *agentNode) Create(ctx context.Context, name string, flags uint32, mode 
 		}
 		return child, handle, fuseFlags, errno
 	case agent.CronFileName:
-		child, handle, fuseFlags, errno := n.LoopbackNode.Create(ctx, name, flags, mode, out)
-		if errno == 0 {
-			applyOwner(&out.Attr, n.control.owner(n.agentPath))
+		layers, err := n.control.layersFor(n.agentPath, n.agentDir)
+		if err != nil {
+			return nil, nil, 0, fs.ToErrno(err)
 		}
-		return child, handle, fuseFlags, errno
+		file, err := layers.Create(".", name, int(flags), mode)
+		if err != nil {
+			return nil, nil, 0, fs.ToErrno(err)
+		}
+		info, err := layers.Stat(name)
+		if err != nil {
+			file.Close()
+			return nil, nil, 0, fs.ToErrno(err)
+		}
+		setEntry(out, info)
+		applyOwner(&out.Attr, n.control.owner(n.agentPath))
+		child := &crontabNode{
+			agentDir:  n.agentDir,
+			agentPath: n.agentPath,
+			control:   n.control,
+		}
+		inode := n.NewInode(ctx, child, fs.StableAttr{Mode: fuse.S_IFREG})
+		return inode,
+			newAuthorizedFile(fs.NewLoopbackFileFromOS(file), n.agentPath, n.control, flags),
+			fuse.FOPEN_DIRECT_IO,
+			0
 	case agent.CancelFileName:
 		if !n.control.cancelVisible(n.agentDir) {
 			return nil, nil, 0, syscall.ENOENT
@@ -839,6 +931,19 @@ func (n *agentNode) Unlink(ctx context.Context, name string) syscall.Errno {
 		return syscall.EBUSY
 	}
 	if isReservedAgentName(name) {
+		if name == agent.CronFileName {
+			layers, err := n.control.layersFor(n.agentPath, n.agentDir)
+			if err == nil {
+				err = layers.RemoveFile(name)
+			}
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return fs.ToErrno(err)
+			}
+			if err := os.Remove(filepath.Join(n.agentDir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return fs.ToErrno(err)
+			}
+			return n.removeAgentIfEmpty(ctx)
+		}
 		if name == agent.ConfigFileName {
 			layers, err := n.control.layersFor(n.agentPath, n.agentDir)
 			if err == nil {
@@ -969,6 +1074,13 @@ func (n *agentNode) Rename(ctx context.Context, name string, newParent fs.InodeE
 		if newParentPath != "." || flags != 0 {
 			return accessDenied()
 		}
+		if newName == agent.CronFileName && isCrontabTemporaryName(name) {
+			layers, err := n.control.layersFor(n.agentPath, n.agentDir)
+			if err != nil {
+				return fs.ToErrno(err)
+			}
+			return fs.ToErrno(layers.Rename(name, ".", newName, flags))
+		}
 		if isOutputControlReplacement(name, newName) {
 			return n.LoopbackNode.Rename(ctx, name, newParent, newName, flags)
 		}
@@ -1066,7 +1178,7 @@ func isWritableControlName(name string) bool {
 
 func isOutputControlReplacement(source, destination string) bool {
 	switch destination {
-	case agent.StatusFileName, agent.DoneFileName, agent.FinalResponseFileName, agent.CronFileName:
+	case agent.StatusFileName, agent.DoneFileName, agent.FinalResponseFileName:
 		return strings.HasPrefix(source, destination+".") && strings.HasSuffix(source, ".tmp")
 	default:
 		return false
@@ -1091,9 +1203,6 @@ func (n *agentNode) ensureControlFiles() error {
 		if err := ensureEmptyFile(filepath.Join(n.agentDir, name), 0o600); err != nil {
 			return err
 		}
-	}
-	if err := ensureDefaultCrontab(filepath.Join(n.agentDir, agent.CronFileName), 0o600); err != nil {
-		return err
 	}
 	return nil
 }

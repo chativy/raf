@@ -644,9 +644,11 @@ Each agent has an editable `crontab` file:
 0 9 * * MON-FRI ./scripts/daily-report.sh
 ```
 
-New agents start with a comments-only `crontab` containing the field syntax,
-supported shorthand, environment assignment format, and examples. Existing
-custom files are never overwritten by this initial template.
+`crontab` uses overlay precedence: an agent edit in `upper/crontab`, then a
+template lower `crontab`, then the legacy agent-root file. When none exists, RAF
+shows a comments-only default containing the field syntax, supported shorthand,
+environment assignment format, and examples. Editing that default creates
+`upper/crontab`; the lower file is never modified.
 
 Supported syntax includes lists, ranges, steps, month and weekday names,
 environment assignments, and these aliases:
