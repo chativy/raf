@@ -719,34 +719,29 @@ writing an empty cancel file uses `user canceled` as the reason.
 ### Runtime Block Diagram
 
 ```mermaid
-flowchart LR
+flowchart TB
   Client["User, TUI, or other application"]
 
-  subgraph Mount["Go mount daemon"]
-    Controls["Control-file commits<br/>prompt, input, cancel, .template"]
-    View["Live agent filesystem view"]
-  end
+  Mount["Go mount daemon<br/>control-file commits and live filesystem view"]
 
   Journal[("Trigger journal<br/>events.jsonl")]
 
-  subgraph Bridge["Pi Durable bridge"]
-    Router["Event routing and recovery"]
-    Durable["Pi Durable agent runtime"]
-    Execution["Tools, processes, and cron"]
-  end
+  Bridge["Pi Durable bridge<br/>event routing, recovery, and lifecycle"]
+  Durable["Pi Durable runtime<br/>conversation and model execution"]
+  Execution["Tools, processes, and cron"]
 
-  State[("Durable sessions and agent outputs<br/>status, response, inquiry, done, cron log")]
+  State[("Durable sessions and agent outputs<br/>status, response, inquiry, done, and cron log")]
 
-  Client --> Controls
-  Controls --> Journal
-  Journal --> Router
-  Router <--> Durable
+  Client --> Mount
+  Mount --> Journal
+  Journal --> Bridge
+  Bridge <--> Durable
   Durable <--> Execution
-  Router --> State
+  Bridge --> State
   Durable --> State
   Execution --> State
-  State --> View
-  View --> Client
+  State -->|"readable through the agent view"| Mount
+  Mount --> Client
 ```
 
 The mount daemon owns filesystem triggers and visibility. The bridge consumes
