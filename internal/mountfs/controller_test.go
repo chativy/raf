@@ -184,6 +184,9 @@ func TestEnsurePhysicalControlsCreatesEmptyBootstrap(t *testing.T) {
 	if info, err := os.Stat(filepath.Join(agentDir, agent.InputFileName)); err != nil || !info.Mode().IsRegular() || info.Size() != 0 {
 		t.Fatalf("input placeholder: info=%v err=%v", info, err)
 	}
+	if info, err := os.Stat(filepath.Join(agentDir, agent.CronFileName)); err != nil || !info.Mode().IsRegular() || info.Size() != 0 {
+		t.Fatalf("crontab placeholder: info=%v err=%v", info, err)
+	}
 	if _, err := os.Stat(filepath.Join(root, "templates", "repository", agent.ConfigFileName)); !os.IsNotExist(err) {
 		t.Fatalf("default template was created: %v", err)
 	}

@@ -15,6 +15,8 @@ mount/
 │   ├── config.json
 │   ├── prompt
 │   ├── input
+│   ├── crontab
+│   ├── cron.jsonl
 │   ├── status.json
 │   ├── response.jsonl
 │   ├── response.md
@@ -49,6 +51,9 @@ advertised when an agent runtime opens.
 
 User-level instructions apply to every mount from `~/.raf/system.md`.
 
+Cron entries run only while the RAF bridge is mounted. Missed minutes are not
+replayed after a restart.
+
 ## Agent status
 
 Statuses are `setup`, `queued`, `running`, `waiting`, `done`, `failed`, and
@@ -61,6 +66,8 @@ can reactivate a `done` agent. Canceled or failed agents require a new prompt.
   prompt is materialized into the agent when the template bootstrap completes.
 - `input` is append-only. Each complete line is one follow-up message. Prefer it
   over modifying other runtime files.
+- `crontab` contains standard five-field cron entries. Commands run in `work/`
+  as the agent identity and log start/end records to `cron.jsonl`.
 - `config.json` controls the model, tools, skills, limits, and state commands.
 - `status.json`, `response.jsonl`, `response.md`, and `done` are runtime output.
   Read them; do not edit them by hand.

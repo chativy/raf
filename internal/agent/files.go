@@ -14,6 +14,8 @@ const (
 	CancelFileName        = "cancel"
 	ResponseFileName      = "response.jsonl"
 	FinalResponseFileName = "response.md"
+	CronFileName          = "crontab"
+	CronLogFileName       = "cron.jsonl"
 	StatusFileName        = "status.json"
 	DoneFileName          = "done"
 	InquiryFileName       = "inquiry"

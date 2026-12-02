@@ -30,6 +30,7 @@ Implemented:
 - merged lower/upper agent-root overlay with copy-up and whiteouts
 - `prompt` write-close trigger and durable event journal
 - `input` append-only newline message file
+- per-agent five-field `crontab` scheduling
 - `cancel` write-close virtual control for active agents
 - `.template` bootstrap and template-provided `config.json`
 - user-level, mount-level, and agent-level system instructions
@@ -76,6 +77,7 @@ Runtime locations:
 | `.rafstate/<mount-name>/.raf/rafd` | Built mount-controller binary for the instance. |
 | `.rafstate/<mount-name>/.raf/daemon.json` | Daemon PID, mount path, start time, and log path. |
 | `.rafstate/<mount-name>/.raf/daemon.log` | Detached mount-controller and bridge log. |
+| `.rafstate/<mount-name>/agents/.../cron.jsonl` | Cron execution start, completion, exit code, and output records. |
 | `.rafstate/<mount-name>/agents/.../inquiries/current.json` | Backing data for the read-only `inquiry` view. |
 
 ## Requirements
@@ -579,6 +581,10 @@ against the caller UID by the daemon.
   line answers the current question; in `queued`, `running`, or parked-tool
   `waiting` it appends an input event; in `done` it starts another Durable turn.
   It is hidden in `setup`, `failed`, and `canceled`.
+- `crontab` schedules shell commands for the agent using standard five-field
+  cron syntax. Commands run in `work/` under the agent execution identity.
+- `cron.jsonl` records scheduled command start and end events, including the
+  exit code and retained output.
 - `inquiry` is a read-only virtual file. It shows the current `ask_user`
   question only during an inquiry wait. Write answers to `input`, not here.
 - `.template` is an agent-local bootstrap file. Its trimmed, non-empty contents
@@ -625,6 +631,49 @@ To cancel an active agent:
 ```bash
 printf '%s\n' 'stop requested' > mount/agents/agent-001/cancel
 ```
+
+## Periodic Commands
+
+Each agent has an editable `crontab` file:
+
+```cron
+# Run every five minutes.
+*/5 * * * * ./scripts/collect.sh
+
+# Run at 09:00 on weekdays.
+0 9 * * MON-FRI ./scripts/daily-report.sh
+```
+
+Supported syntax includes lists, ranges, steps, month and weekday names,
+environment assignments, and these aliases:
+
+```text
+@reboot @hourly @daily @midnight @weekly @monthly @yearly @annually
+```
+
+The bridge reloads `crontab` once per minute. Changes take effect on the next
+minute check. An invalid file is ignored as a whole and the parse error is
+written to the mount daemon log. Commands use the bridge's local timezone and
+run once per matching minute. Missed runs are not replayed while the mount or
+bridge is stopped. Editors that update by writing a temporary file and renaming
+it over `crontab` are supported.
+
+Commands run through the agent helper with `work/` as cwd and the agent
+execution identity. Environment assignments apply to later entries in the same
+file. RAF also sets `RAF_AGENT` and `RAF_AGENT_DIR`. Standard cron's unescaped
+`%`-to-stdin conversion is not applied; the command is passed to the shell
+unchanged.
+
+Execution records are appended to `cron.jsonl`:
+
+```json
+{"type":"cron.start","line":2,"schedule":"*/5 * * * *","command":"./scripts/collect.sh"}
+{"type":"cron.end","line":2,"status":"done","exitCode":0,"output":"..."}
+```
+
+Cron execution does not change the agent status or submit a Durable prompt.
+Append to `input` from the command itself if the agent should observe a
+completed result.
 
 ## Status Lifecycle
 

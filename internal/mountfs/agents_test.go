@@ -67,7 +67,13 @@ func TestAgentReaddirReturnsUniqueNames(t *testing.T) {
 		}
 		seen[entry.Name] = struct{}{}
 	}
-	for _, name := range []string{agent.ConfigFileName, agent.SubagentsDirName, agent.PromptFileName, "input.txt"} {
+	for _, name := range []string{
+		agent.ConfigFileName,
+		agent.SubagentsDirName,
+		agent.PromptFileName,
+		agent.CronFileName,
+		"input.txt",
+	} {
 		if _, exists := seen[name]; !exists {
 			t.Fatalf("missing entry %q in %v", name, seen)
 		}
@@ -160,6 +166,9 @@ func TestPopulateNewAgentStartsUnconfigured(t *testing.T) {
 	}
 	if info, err := os.Stat(filepath.Join(agentDir, agent.TemplateFileName)); err != nil || !info.Mode().IsRegular() || info.Size() != 0 {
 		t.Fatalf("template bootstrap: info=%v err=%v", info, err)
+	}
+	if info, err := os.Stat(filepath.Join(agentDir, agent.CronFileName)); err != nil || !info.Mode().IsRegular() || info.Size() != 0 {
+		t.Fatalf("crontab placeholder: info=%v err=%v", info, err)
 	}
 	if _, err := os.Stat(filepath.Join(root, "templates", "repository")); !os.IsNotExist(err) {
 		t.Fatalf("default template was created: %v", err)
@@ -670,7 +679,12 @@ func TestAgentRmdirDeletesWorkspaceSessionAndIdentity(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(sessionDir, "main.jsonl"), []byte("{}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{agent.TemplateFileName, agent.PromptFileName, agent.InputFileName} {
+	for _, name := range []string{
+		agent.TemplateFileName,
+		agent.PromptFileName,
+		agent.InputFileName,
+		agent.CronFileName,
+	} {
 		if err := os.WriteFile(filepath.Join(agentDir, name), nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -708,6 +722,7 @@ func TestAgentRmdirDeletesWorkspaceSessionAndIdentity(t *testing.T) {
 		agent.TemplateFileName,
 		agent.PromptFileName,
 		agent.InputFileName,
+		agent.CronFileName,
 		agent.StatusFileName,
 	} {
 		if errno := fileSystem.Unlink(ctx, &fuse.InHeader{NodeId: agentEntry.NodeId}, name); errno != 0 {
@@ -878,7 +893,16 @@ func TestInvalidTemplateStillListsRecoveryControls(t *testing.T) {
 }
 
 func TestControlTemporaryNames(t *testing.T) {
-	for _, name := range []string{"status.json.123.tmp", "config.json.tmp", ".template.tmp", "response.md.123.tmp", "inquiry.123.tmp", "input.123.tmp", "done~"} {
+	for _, name := range []string{
+		"status.json.123.tmp",
+		"config.json.tmp",
+		".template.tmp",
+		"response.md.123.tmp",
+		"inquiry.123.tmp",
+		"input.123.tmp",
+		"crontab.123.tmp",
+		"done~",
+	} {
 		if !isControlTemporaryName(name) {
 			t.Fatalf("%q was not recognized", name)
 		}

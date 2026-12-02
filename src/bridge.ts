@@ -6,6 +6,7 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai/providers/faux";
+import { CronScheduler } from "./cron-scheduler.ts";
 import { DurableAgent } from "./durable-agent.ts";
 import { createHelperCodingTools } from "./helper-tools.ts";
 import { readIdentity } from "./identity.ts";
@@ -49,6 +50,7 @@ export class Bridge {
   readonly #lockPath: string;
   readonly #controlPath: string;
   #processes: ProcessRegistry | undefined;
+  #cron: CronScheduler | undefined;
   #controlServer: Server | undefined;
   #monitor: NodeJS.Timeout | undefined;
   #stopped = false;
@@ -83,6 +85,32 @@ export class Bridge {
       await this.#processes.load();
       await this.#processes.restore(this.#identities);
       await this.#startControlServer();
+      this.#cron = new CronScheduler({
+        stateRoot: this.#options.stateRoot,
+        mountRoot: this.#options.mountRoot,
+        ...(execPath === undefined ? {} : { execPath }),
+        ...(execPath === undefined ? {} : { nodePath }),
+        ...(execPath === undefined
+          ? {}
+          : {
+              workerPath: fileURLToPath(
+                new URL(`./tool-runner${extension}`, import.meta.url),
+              ),
+            }),
+        ...(this.#processes === undefined
+          ? {}
+          : {
+              onCommandCompleted: async (
+                identity: AgentIdentity,
+                command: string,
+                cwd: string,
+                output: string,
+              ) => {
+                await this.#processes?.registerBash(identity, command, cwd, output);
+              },
+            }),
+      });
+      this.#cron.start();
       this.#monitor = setInterval(() => {
         void this.#processes?.monitor(this.#identities).catch((error: unknown) => {
           process.stderr.write(`[bridge] process monitor: ${errorText(error)}\n`);
@@ -104,6 +132,7 @@ export class Bridge {
   async stop(): Promise<void> {
     this.#stopped = true;
     if (this.#monitor !== undefined) clearInterval(this.#monitor);
+    await this.#cron?.stop();
     if (this.#controlServer !== undefined) {
       this.#controlServer.close();
       await unlink(this.#controlPath).catch(() => {});

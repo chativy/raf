@@ -478,6 +478,7 @@ func (c *controller) ensurePhysicalControls(agentPath string) error {
 	}{
 		{agent.TemplateFileName, 0o600},
 		{agent.InputFileName, 0o600},
+		{agent.CronFileName, 0o600},
 	} {
 		if err := ensureEmptyFile(filepath.Join(agentDir, file.name), file.mode); err != nil {
 			return fmt.Errorf("create %s file: %w", file.name, err)
@@ -507,7 +508,7 @@ func ensureEmptyFile(path string, mode os.FileMode) error {
 }
 
 func (c *controller) populateNewAgent(directory, agentPath string) error {
-	for _, name := range []string{agent.TemplateFileName, agent.InputFileName} {
+	for _, name := range []string{agent.TemplateFileName, agent.InputFileName, agent.CronFileName} {
 		if err := ensureEmptyFile(filepath.Join(directory, name), 0o600); err != nil {
 			return fmt.Errorf("create %s file: %w", name, err)
 		}

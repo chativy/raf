@@ -135,8 +135,9 @@ func newRoot(
 					path:      filepath.Join(agentDir, agent.TemplateFileName),
 					control:   control,
 				}
-			case agent.ConfigFileName, agent.InputFileName, agent.StatusFileName, agent.DoneFileName,
-				agent.ResponseFileName, agent.FinalResponseFileName:
+			case agent.ConfigFileName, agent.InputFileName, agent.CronFileName,
+				agent.StatusFileName, agent.DoneFileName, agent.ResponseFileName,
+				agent.FinalResponseFileName, agent.CronLogFileName:
 				return &securedNode{
 					LoopbackNode: &fs.LoopbackNode{RootData: rootData},
 					agentPath:    childAgentPath,

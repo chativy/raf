@@ -37,7 +37,8 @@ type subagentsNode struct {
 func isReservedAgentName(name string) bool {
 	switch name {
 	case agent.ConfigFileName, agent.TemplateFileName, agent.PromptFileName, agent.InputFileName, agent.CancelFileName, agent.InquiryFileName,
-		agent.StatusFileName, agent.DoneFileName, agent.ResponseFileName, agent.FinalResponseFileName,
+		agent.CronFileName, agent.StatusFileName, agent.DoneFileName, agent.ResponseFileName,
+		agent.FinalResponseFileName, agent.CronLogFileName,
 		agent.SubagentsDirName, agent.EmptyLowerDirName, agent.UpperDirName, agent.InquiriesDirName:
 		return true
 	default:
@@ -69,6 +70,8 @@ func isControlTemporaryName(name string) bool {
 		agent.DoneFileName,
 		agent.ResponseFileName,
 		agent.FinalResponseFileName,
+		agent.CronFileName,
+		agent.CronLogFileName,
 	} {
 		if name == prefix+"~" || strings.HasPrefix(name, prefix+".") {
 			return true
@@ -414,6 +417,18 @@ func (n *agentNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut)
 			applyOwner(&out.Attr, n.control.owner(n.agentPath))
 		}
 		return child, errno
+	case agent.CronFileName:
+		if !authorized {
+			return nil, accessDenied()
+		}
+		if err := n.ensureControlFiles(); err != nil {
+			return nil, fs.ToErrno(err)
+		}
+		child, errno := n.LoopbackNode.Lookup(ctx, name, out)
+		if errno == 0 {
+			applyOwner(&out.Attr, n.control.owner(n.agentPath))
+		}
+		return child, errno
 	case agent.CancelFileName:
 		if !n.control.cancelVisible(n.agentDir) {
 			return nil, syscall.ENOENT
@@ -503,7 +518,7 @@ func (n *agentNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut)
 			applyOwner(&out.Attr, n.control.owner(n.agentPath))
 		}
 		return child, errno
-	case agent.StatusFileName, agent.ResponseFileName, agent.FinalResponseFileName:
+	case agent.StatusFileName, agent.ResponseFileName, agent.FinalResponseFileName, agent.CronLogFileName:
 		if !authorized {
 			return nil, accessDenied()
 		}
@@ -590,6 +605,8 @@ func (n *agentNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
 		agent.DoneFileName,
 		agent.ResponseFileName,
 		agent.FinalResponseFileName,
+		agent.CronFileName,
+		agent.CronLogFileName,
 		agent.SubagentsDirName,
 		agent.EmptyLowerDirName,
 		agent.UpperDirName,
@@ -612,6 +629,8 @@ func (n *agentNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
 		agent.DoneFileName,
 		agent.ResponseFileName,
 		agent.FinalResponseFileName,
+		agent.CronFileName,
+		agent.CronLogFileName,
 	} {
 		if name == agent.PromptFileName {
 			mode := uint32(fuse.S_IFREG | 0o600)
@@ -709,6 +728,12 @@ func (n *agentNode) Create(ctx context.Context, name string, flags uint32, mode 
 			applyOwner(&out.Attr, n.control.owner(n.agentPath))
 		}
 		return child, handle, fuseFlags, errno
+	case agent.CronFileName:
+		child, handle, fuseFlags, errno := n.LoopbackNode.Create(ctx, name, flags, mode, out)
+		if errno == 0 {
+			applyOwner(&out.Attr, n.control.owner(n.agentPath))
+		}
+		return child, handle, fuseFlags, errno
 	case agent.CancelFileName:
 		if !n.control.cancelVisible(n.agentDir) {
 			return nil, nil, 0, syscall.ENOENT
@@ -766,7 +791,7 @@ func (n *agentNode) Create(ctx context.Context, name string, flags uint32, mode 
 		applyOwner(&out.Attr, n.control.owner(n.agentPath))
 		return n.NewInode(ctx, template, fs.StableAttr{Mode: fuse.S_IFREG}), handle, fuseFlags, 0
 	case agent.StatusFileName, agent.DoneFileName,
-		agent.ResponseFileName, agent.FinalResponseFileName:
+		agent.ResponseFileName, agent.FinalResponseFileName, agent.CronLogFileName:
 		child, handle, fuseFlags, errno := n.LoopbackNode.Create(ctx, name, flags, mode, out)
 		if errno == 0 {
 			applyOwner(&out.Attr, n.control.owner(n.agentPath))
@@ -1041,7 +1066,7 @@ func isWritableControlName(name string) bool {
 
 func isOutputControlReplacement(source, destination string) bool {
 	switch destination {
-	case agent.StatusFileName, agent.DoneFileName, agent.FinalResponseFileName:
+	case agent.StatusFileName, agent.DoneFileName, agent.FinalResponseFileName, agent.CronFileName:
 		return strings.HasPrefix(source, destination+".") && strings.HasSuffix(source, ".tmp")
 	default:
 		return false
@@ -1058,7 +1083,12 @@ func (n *agentNode) promptNode() *promptNode {
 }
 
 func (n *agentNode) ensureControlFiles() error {
-	for _, name := range []string{agent.TemplateFileName, agent.PromptFileName, agent.InputFileName} {
+	for _, name := range []string{
+		agent.TemplateFileName,
+		agent.PromptFileName,
+		agent.InputFileName,
+		agent.CronFileName,
+	} {
 		if err := ensureEmptyFile(filepath.Join(n.agentDir, name), 0o600); err != nil {
 			return err
 		}

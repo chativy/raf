@@ -1,7 +1,7 @@
 // Execute one coding tool inside an agent identity and return its serialized result.
 import { fileURLToPath } from "node:url";
 import { text } from "node:stream/consumers";
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
 import { createModels } from "@earendil-works/pi-ai/models";
 import type { ToolExecutionApi, ToolExecutionResult, ToolRegistration } from "@earendil-works/pi-durable";
 import { CodingTools } from "@earendil-works/pi-durable/tools";
@@ -14,9 +14,14 @@ type ToolRequest = {
   readonly tool: string;
   readonly arguments: Record<string, unknown>;
   readonly cwd: string;
+  readonly env?: Readonly<Record<string, string>>;
+  readonly shellPath?: string;
 };
 
-export async function executeToolRequest(request: ToolRequest): Promise<ToolExecutionResult> {
+export async function executeToolRequest(
+  request: ToolRequest,
+  signal?: AbortSignal,
+): Promise<ToolExecutionResult> {
   const tool = (CodingTools.tools as readonly ToolRegistration[]).find((value) => value.name === request.tool);
   if (tool === undefined) throw new Error(`unknown coding tool ${request.tool}`);
   let retained = "";
@@ -24,7 +29,11 @@ export async function executeToolRequest(request: ToolRequest): Promise<ToolExec
   let details: unknown;
   const diagnostics: Array<{ severity: "info" | "warn" | "error"; message: string; code?: string }> = [];
   const api = {
-    env: new NodeExecutionEnv({ cwd: request.cwd }),
+    env: new NodeExecutionEnv({
+      cwd: request.cwd,
+      ...(request.env === undefined ? {} : { shellEnv: request.env }),
+      ...(request.shellPath === undefined ? {} : { shellPath: request.shellPath }),
+    }),
     models: createModels(),
     outputWindow: {
       maxBytes: MAX_OUTPUT_BYTES,
@@ -49,7 +58,8 @@ export async function executeToolRequest(request: ToolRequest): Promise<ToolExec
       return {};
     },
   } as unknown as ToolExecutionApi;
-  const result = await tool.execute(request.arguments, api, BACKGROUND_CONTEXT);
+  const context = signal === undefined ? BACKGROUND_CONTEXT : withAbortSignal(signal, BACKGROUND_CONTEXT);
+  const result = await tool.execute(request.arguments, api, context);
   if ("sleep" in result || "wait" in result) throw new Error(`${request.tool} parked unexpectedly`);
   return {
     ...result,

@@ -10,6 +10,7 @@ export type HelperRunnerOptions = {
   readonly nodePath: string;
   readonly workerPath: string;
   readonly cwd: string;
+  readonly env?: Readonly<Record<string, string>>;
 };
 
 export async function runAgentHelper<T>(
@@ -33,6 +34,7 @@ export async function runAgentHelper<T>(
     ],
     {
       cwd: options.cwd,
+      ...(options.env === undefined ? {} : { env: { ...process.env, ...options.env } }),
       stdio: ["pipe", "pipe", "pipe"],
     },
   );
