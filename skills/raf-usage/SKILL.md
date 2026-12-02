@@ -51,8 +51,32 @@ advertised when an agent runtime opens.
 
 User-level instructions apply to every mount from `~/.raf/system.md`.
 
-Cron entries run only while the RAF bridge is mounted. Missed minutes are not
-replayed after a restart.
+## Periodic commands
+
+`crontab` uses standard five fields:
+
+```text
+minute hour day-of-month month day-of-week command
+```
+
+Example:
+
+```bash
+cat > ../crontab <<'EOF'
+*/5 * * * * ./scripts/collect.sh
+0 9 * * MON-FRI ./scripts/daily-report.sh
+EOF
+```
+
+Lists, ranges, steps, `JAN-DEC`, `SUN-SAT`, environment assignments, and
+`@hourly`/`@daily`/`@weekly`/`@monthly`/`@yearly`/`@reboot` are supported.
+Changes are read on the next minute check. Commands run in `work/` as the agent
+identity; start/end, output, and exit-code records append to `../cron.jsonl`.
+
+A template lower `crontab` is used when present. Writing the logical file
+creates `upper/crontab` without changing lower. If neither layer has one, RAF
+shows a comments-only syntax and example file. Cron entries run only while the
+bridge is mounted, and missed minutes are not replayed after restart.
 
 ## Agent status
 

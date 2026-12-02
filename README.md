@@ -644,6 +644,15 @@ Each agent has an editable `crontab` file:
 0 9 * * MON-FRI ./scripts/daily-report.sh
 ```
 
+Write or replace entries with a normal file update:
+
+```bash
+cat > mount/agents/agent-001/crontab <<'EOF'
+*/5 * * * * ./scripts/collect.sh
+0 9 * * MON-FRI ./scripts/daily-report.sh
+EOF
+```
+
 `crontab` uses overlay precedence: an agent edit in `upper/crontab`, then a
 template lower `crontab`, then the legacy agent-root file. When none exists, RAF
 shows a comments-only default containing the field syntax, supported shorthand,
@@ -675,6 +684,12 @@ Execution records are appended to `cron.jsonl`:
 ```json
 {"type":"cron.start","line":2,"schedule":"*/5 * * * *","command":"./scripts/collect.sh"}
 {"type":"cron.end","line":2,"status":"done","exitCode":0,"output":"..."}
+```
+
+Inspect recent executions with:
+
+```bash
+tail -n 20 mount/agents/agent-001/cron.jsonl
 ```
 
 Cron execution does not change the agent status or submit a Durable prompt.

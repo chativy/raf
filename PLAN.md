@@ -38,11 +38,14 @@ mount/
 │       ├── config.json
 │       ├── prompt
 │       ├── input
+│       ├── crontab
+│       ├── cron.jsonl
 │       ├── cancel
 │       ├── response.jsonl
 │       ├── response.md
 │       ├── inquiry
 │       ├── upper/
+│       │   └── crontab
 │       ├── status.json
 │       ├── done
 │       └── agents/
@@ -232,6 +235,24 @@ wait ends.
 `done` is written atomically only after the final response, overlay outputs,
 usage, and Durable run state are committed. Durable state remains authoritative.
 
+### crontab
+
+`crontab` is a logical overlay file. Lookup order is `upper/crontab`, template
+lower, the legacy agent-root file, then a comments-only built-in template.
+Writes and atomic replacement copy the result into `upper` without modifying
+the lower directory.
+
+The bridge parses standard five-field entries with lists, ranges, steps, month
+and weekday names. `@reboot` and the common `@hourly` through `@yearly` aliases
+are supported. It reloads each agent's file on its next minute check. An
+invalid file is ignored as a whole and the parse error goes to the daemon log.
+
+Scheduled commands run in `work/` under the agent execution identity. Crontab
+environment assignments apply to later entries, and RAF adds `RAF_AGENT` and
+`RAF_AGENT_DIR`. Execution start/end records append to `cron.jsonl`; cron does
+not change agent status or submit a Durable prompt. Missed runs are not replayed
+while the bridge is down.
+
 ## Status
 
 User-visible statuses:
@@ -270,6 +291,8 @@ read-only access, and the administrator can see the node.
   in prose.
 - FUSE write callbacks stage bytes; close callbacks commit control events.
 - FUSE callbacks never wait synchronously for a model or Pi Durable run.
+- The bridge evaluates `crontab` independently of prompt events, once per
+  matching local minute.
 
 ## Overlay
 
@@ -288,7 +311,8 @@ Required operations:
 - lower path and symlink escape protection
 - pinned lower snapshot ID and content hash per run
 
-Control files remain outside the overlay and are hidden from the agent.
+Logical `config.json` and `crontab` use the overlay. Runtime control files
+remain outside it and are hidden from the agent.
 
 ## Tools and Pi Durable
 
@@ -329,6 +353,8 @@ bridge-lock cleanup.
 - Process exit appends an `input` message to the owning agent; intentional
   unmount stops jobs and the next bridge start restores desired-running jobs.
 - `raf ps` and `raf kill` use the bridge control socket.
+- A bridge cron scheduler reads agent `crontab` files, executes due commands
+  through the agent identity, and records results in `cron.jsonl`.
 
 ## Skills
 
@@ -368,8 +394,9 @@ needed.
 5. Complete: live lower/upper overlay with copy-up and whiteouts
 6. Complete: nested agents, execution identities, provisioning revocation
 7. Complete: Pi Durable bridge, prompt/input routing, inquiry answers, done output
-8. Next: privileged end-to-end launch validation and client/server tool routing
-9. Then: artifacts, image processors, and recovery failure injection
+8. Complete: per-agent cron parsing, execution, overlay defaults, and logs
+9. Next: privileged end-to-end launch validation and client/server tool routing
+10. Then: artifacts, image processors, and recovery failure injection
 
 ## Filesystem Slice Acceptance
 
@@ -383,6 +410,9 @@ needed.
   prose paths.
 - prompt commits after writer close.
 - input commits each complete newline record in file order.
+- crontab uses upper, then lower, then the comments-only fallback.
+- crontab writes copy up without changing lower.
+- due cron commands run under the agent identity and append start/end records.
 - user-created and parent-created agents allocate distinct execution identities.
 - creator write access is revoked when the prompt is committed.
 - nested agents appear under their semantic paths in events and status views.
