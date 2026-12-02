@@ -716,113 +716,43 @@ writing an empty cancel file uses `user canceled` as the reason.
 
 ## Bridge
 
-### File and Event Flow
+### Runtime Block Diagram
 
 ```mermaid
-flowchart TB
-  user["User / RAF TUI"]
+flowchart LR
+  Client["User, TUI, or other application"]
 
-  subgraph Inputs["Agent-visible inputs"]
-    direction LR
-    promptFile["prompt"]
-    templateFile[".template"]
-    inputFile["input"]
-    cancelFile["cancel"]
-    configFile["config.json"]
-    crontabFile["crontab"]
+  subgraph Mount["Go mount daemon"]
+    Controls["Control-file commits<br/>prompt, input, cancel, .template"]
+    View["Live agent filesystem view"]
   end
 
-  subgraph Daemon["Go mount daemon: rafd + macFUSE"]
-    direction TB
-    promptRule["prompt close<br/>validate @paths, queue agent"]
-    templateRule[".template close<br/>select lower, materialize prompt"]
-    inputRule["tail complete input lines<br/>route by current status"]
-    cancelRule["cancel close<br/>set canceled reason"]
-    views["input / inquiry / cancel / by-status<br/>visibility from status"]
-  end
-
-  events[(".raf/events.jsonl")]
-  cursor[(".raf/bridge-cursor.json")]
+  Journal[("Trigger journal<br/>events.jsonl")]
 
   subgraph Bridge["Pi Durable bridge"]
-    direction TB
-    tail["JournalTail<br/>complete JSONL records only"]
-    recovery["recover queued, running, waiting"]
-    durable["one Durable runtime per agent"]
-    helper["temporary raf-exec tool process"]
-    processes["background process registry"]
-    cron["cron scheduler"]
+    Router["Event routing and recovery"]
+    Durable["Pi Durable agent runtime"]
+    Execution["Tools, processes, and cron"]
   end
 
-  subgraph Outputs["Agent-visible and durable outputs"]
-    direction LR
-    statusFile["status.json"]
-    sessionFiles[".raf/sessions/&lt;agent&gt;/"]
-    responseJsonl["response.jsonl"]
-    responseMd["response.md"]
-    inquiryData[".raf/agents/.../inquiries/current.json"]
-    inquiryView["inquiry"]
-    doneFile["done"]
-    cronLog["cron.jsonl"]
-    processFile[".raf/processes.json"]
-  end
+  State[("Durable sessions and agent outputs<br/>status, response, inquiry, done, cron log")]
 
-  user --> promptFile
-  user --> templateFile
-  user --> inputFile
-  user --> cancelFile
-
-  promptFile -->|"non-empty write-close"| promptRule
-  templateFile -->|"non-empty write-close"| templateRule
-  inputFile -->|"each newline"| inputRule
-  cancelFile -->|"write-close"| cancelRule
-
-  promptRule -->|"prompt event"| events
-  templateRule -->|"materialized prompt event"| events
-  inputRule -->|"waiting: answer event + inquiryId"| events
-  inputRule -->|"otherwise: input event"| events
-  cancelRule -->|"cancel event"| events
-
-  promptRule -->|"queued"| statusFile
-  cancelRule -->|"canceled"| statusFile
-  statusFile -.->|"controls visibility and answer routing"| views
-  statusFile -.->|"done is visible only in done state"| doneFile
-  inputRule -.->|"read status"| statusFile
-  inquiryData -.->|"current question"| views
-  views -.-> inquiryView
-
-  events --> tail
-  tail -->|"committed offset"| cursor
-  cursor -.->|"resume offset"| tail
-  statusFile -->|"recover active agents"| recovery
-  recovery --> durable
-  tail -->|"prompt / input"| durable
-  tail -->|"answer"| durable
-  tail -->|"cancel"| durable
-  configFile -->|"model, tools, skills"| durable
-
-  durable -->|"start, inquiry, tools, answer, error"| responseJsonl
-  durable -->|"latest response text"| responseMd
-  durable -->|"running (hides old done), waiting, done, failed"| statusFile
-  durable -->|"ask_user question"| inquiryData
-  durable -->|"completion and usage"| doneFile
-  durable -->|"reads and writes main.jsonl, doc-*.jsonl"| sessionFiles
-  durable -->|"coding tool call"| helper
-
-  helper -->|"remaining agent-UID processes"| processes
-  processes --> processFile
-  processes -.->|"process exit notification"| inputFile
-
-  crontabFile -->|"re-read each minute"| cron
-  cron -->|"command under agent identity"| helper
-  cron -->|"start/end, exit code, output"| cronLog
+  Client --> Controls
+  Controls --> Journal
+  Journal --> Router
+  Router <--> Durable
+  Durable <--> Execution
+  Router --> State
+  Durable --> State
+  Execution --> State
+  State --> View
+  View --> Client
 ```
 
-The daemon commits filesystem triggers into `.raf/events.jsonl`; it does not
-invoke a model or wait for Durable work. The bridge tails complete committed
-records, runs the agent, and writes the agent-visible result and status files.
-`input` is both an input to the bridge and an output channel for background
-process notifications.
+The mount daemon owns filesystem triggers and visibility. The bridge consumes
+committed events and owns model runs, tools, processes, and scheduled commands.
+Durable sessions and result files form the state observed through the mounted
+agent view.
 
 The bridge tails committed events in one process and owns a Durable runtime per
 agent. Coding tool calls run in temporary `raf-exec` processes under the calling
