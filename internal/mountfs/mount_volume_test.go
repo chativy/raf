@@ -2,13 +2,13 @@ package mountfs
 
 import "testing"
 
-func TestRAFVolumeNameIncludesMountBasename(t *testing.T) {
+func TestMountVolumeNameUsesMountBasename(t *testing.T) {
 	for mountpoint, expected := range map[string]string{
-		"/Users/quho/test/raf/mount":   "RAF (mount)",
-		"/Users/quho/test/raf/mount-a": "RAF (mount-a)",
+		"/Users/quho/test/raf/mount":   "mount",
+		"/Users/quho/test/raf/mount-a": "mount-a",
 		"/":                            "RAF",
 	} {
-		if value := rafVolumeName(mountpoint); value != expected {
+		if value := mountVolumeName(mountpoint); value != expected {
 			t.Fatalf("mountpoint %q volume name = %q, want %q", mountpoint, value, expected)
 		}
 	}

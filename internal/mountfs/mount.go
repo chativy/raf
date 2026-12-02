@@ -111,7 +111,7 @@ func Mount(stateRoot, mountpoint string) (*Mounted, error) {
 		Debug:         os.Getenv("RAF_DEBUG") == "1",
 		FsName:        absoluteRoot,
 		Name:          "raf",
-		Options:       []string{"volname=" + rafVolumeName(absoluteMount)},
+		Options:       []string{"volname=" + mountVolumeName(absoluteMount)},
 		DisableXAttrs: true,
 		MaxBackground: 32,
 		MaxWrite:      1 << 20,
@@ -149,12 +149,12 @@ func Mount(stateRoot, mountpoint string) (*Mounted, error) {
 	}, nil
 }
 
-func rafVolumeName(mountpoint string) string {
+func mountVolumeName(mountpoint string) string {
 	name := filepath.Base(filepath.Clean(mountpoint))
 	if name == "." || name == string(filepath.Separator) || name == "" {
 		return "RAF"
 	}
-	return fmt.Sprintf("RAF (%s)", name)
+	return name
 }
 
 func (m *Mounted) Wait() {
