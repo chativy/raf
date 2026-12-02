@@ -167,8 +167,8 @@ func TestPopulateNewAgentStartsUnconfigured(t *testing.T) {
 	if info, err := os.Stat(filepath.Join(agentDir, agent.TemplateFileName)); err != nil || !info.Mode().IsRegular() || info.Size() != 0 {
 		t.Fatalf("template bootstrap: info=%v err=%v", info, err)
 	}
-	if info, err := os.Stat(filepath.Join(agentDir, agent.CronFileName)); err != nil || !info.Mode().IsRegular() || info.Size() != 0 {
-		t.Fatalf("crontab placeholder: info=%v err=%v", info, err)
+	if data, err := os.ReadFile(filepath.Join(agentDir, agent.CronFileName)); err != nil || string(data) != agent.DefaultCrontab {
+		t.Fatalf("crontab template = %q, %v", data, err)
 	}
 	if _, err := os.Stat(filepath.Join(root, "templates", "repository")); !os.IsNotExist(err) {
 		t.Fatalf("default template was created: %v", err)

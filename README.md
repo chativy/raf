@@ -644,6 +644,10 @@ Each agent has an editable `crontab` file:
 0 9 * * MON-FRI ./scripts/daily-report.sh
 ```
 
+New agents start with a comments-only `crontab` containing the field syntax,
+supported shorthand, environment assignment format, and examples. Existing
+custom files are never overwritten by this initial template.
+
 Supported syntax includes lists, ranges, steps, month and weekday names,
 environment assignments, and these aliases:
 

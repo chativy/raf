@@ -478,11 +478,13 @@ func (c *controller) ensurePhysicalControls(agentPath string) error {
 	}{
 		{agent.TemplateFileName, 0o600},
 		{agent.InputFileName, 0o600},
-		{agent.CronFileName, 0o600},
 	} {
 		if err := ensureEmptyFile(filepath.Join(agentDir, file.name), file.mode); err != nil {
 			return fmt.Errorf("create %s file: %w", file.name, err)
 		}
+	}
+	if err := ensureDefaultCrontab(filepath.Join(agentDir, agent.CronFileName), 0o600); err != nil {
+		return fmt.Errorf("create %s file: %w", agent.CronFileName, err)
 	}
 	return nil
 }
@@ -507,11 +509,46 @@ func ensureEmptyFile(path string, mode os.FileMode) error {
 	return file.Close()
 }
 
+func ensureDefaultCrontab(path string, mode os.FileMode) error {
+	info, err := os.Lstat(path)
+	if err == nil {
+		if info.Mode().IsRegular() {
+			return nil
+		}
+		if err := os.Remove(path); err != nil {
+			return err
+		}
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
+	if err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return nil
+		}
+		return err
+	}
+	if _, err := file.WriteString(agent.DefaultCrontab); err != nil {
+		file.Close()
+		os.Remove(path)
+		return err
+	}
+	if err := file.Close(); err != nil {
+		os.Remove(path)
+		return err
+	}
+	return nil
+}
+
 func (c *controller) populateNewAgent(directory, agentPath string) error {
-	for _, name := range []string{agent.TemplateFileName, agent.InputFileName, agent.CronFileName} {
+	for _, name := range []string{agent.TemplateFileName, agent.InputFileName} {
 		if err := ensureEmptyFile(filepath.Join(directory, name), 0o600); err != nil {
 			return fmt.Errorf("create %s file: %w", name, err)
 		}
+	}
+	if err := ensureDefaultCrontab(filepath.Join(directory, agent.CronFileName), 0o600); err != nil {
+		return fmt.Errorf("create %s file: %w", agent.CronFileName, err)
 	}
 	if err := os.Mkdir(filepath.Join(directory, agent.SubagentsDirName), 0o700); err != nil {
 		return fmt.Errorf("create subagents directory: %w", err)

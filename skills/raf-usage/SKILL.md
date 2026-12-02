@@ -67,7 +67,8 @@ can reactivate a `done` agent. Canceled or failed agents require a new prompt.
 - `input` is append-only. Each complete line is one follow-up message. Prefer it
   over modifying other runtime files.
 - `crontab` contains standard five-field cron entries. Commands run in `work/`
-  as the agent identity and log start/end records to `cron.jsonl`.
+  as the agent identity and log start/end records to `cron.jsonl`. New agents
+  receive a comments-only syntax and example header.
 - `config.json` controls the model, tools, skills, limits, and state commands.
 - `status.json`, `response.jsonl`, `response.md`, and `done` are runtime output.
   Read them; do not edit them by hand.

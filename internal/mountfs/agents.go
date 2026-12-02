@@ -1087,11 +1087,13 @@ func (n *agentNode) ensureControlFiles() error {
 		agent.TemplateFileName,
 		agent.PromptFileName,
 		agent.InputFileName,
-		agent.CronFileName,
 	} {
 		if err := ensureEmptyFile(filepath.Join(n.agentDir, name), 0o600); err != nil {
 			return err
 		}
+	}
+	if err := ensureDefaultCrontab(filepath.Join(n.agentDir, agent.CronFileName), 0o600); err != nil {
+		return err
 	}
 	return nil
 }
