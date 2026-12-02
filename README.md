@@ -54,7 +54,8 @@ filesystem events and the TypeScript bridge owns Durable sessions and runtimes.
 | `src/tool-runner.ts` | Short-lived coding tool executor launched under an agent UID. |
 | `src/session-acl.ts` | Grants the bridge access to an agent-owned legacy session directory. |
 | `/usr/local/libexec/raf-exec` | Root-owned setuid helper that launches tool and session-access processes under the agent UID/GID. |
-| `/usr/local/libexec/raf-node` | Root-owned Node runtime copied from the Node used during helper installation. |
+| `/usr/local/libexec/raf-node` | Root-owned wrapper that executes the installed Node runtime. |
+| `/usr/local/libexec/raf-node-bin` | Root-owned Node binary copied from the Node used during helper installation. |
 | macFUSE FSKit extension | macOS kernel integration used by `rafd`. |
 
 Runtime locations:
@@ -143,12 +144,14 @@ The package includes universal macOS arm64/amd64 `rafd` and `raf-exec`
 binaries. The root-owned setuid helper is installed automatically through a
 single sudo prompt on the first `raf mount`.
 
-The helper installation also copies the active Node executable to
-`/usr/local/libexec/raf-node`. This supports Homebrew, nvm, asdf, and other
-version-manager layouts because the daemon, bridge, and temporary helper
-processes use the installed copy instead of a version-manager path under the
-user's home directory. After changing Node versions, rerun
-`sudo raf install-helper` and remount to refresh the copied runtime.
+The helper installation copies the active Node executable to
+`/usr/local/libexec/raf-node-bin` and installs
+`/usr/local/libexec/raf-node` as a root-owned wrapper that executes it. This
+supports Homebrew, nvm, asdf, and other version-manager layouts because the
+daemon, bridge, and temporary helper processes use the installed copy instead
+of a version-manager path under the user's home directory. After changing Node
+versions, rerun `sudo raf install-helper` and remount to refresh the copied
+runtime.
 
 The prompt runs before mounting because this helper drops each tool invocation
 to the owning agent's isolated UID. Without it, RAF cannot enforce per-agent

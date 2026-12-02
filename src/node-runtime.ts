@@ -2,6 +2,7 @@
 import { stat } from "node:fs/promises";
 
 export const HELPER_NODE_PATH = "/usr/local/libexec/raf-node";
+export const HELPER_NODE_BINARY_PATH = "/usr/local/libexec/raf-node-bin";
 
 export function helperNodePath(): string {
   return HELPER_NODE_PATH;
@@ -9,8 +10,12 @@ export function helperNodePath(): string {
 
 export async function helperNodeAvailable(): Promise<boolean> {
   try {
-    const info = await stat(HELPER_NODE_PATH);
-    return info.uid === 0 && (info.mode & 0o111) !== 0;
+    const wrapper = await stat(HELPER_NODE_PATH);
+    const binary = await stat(HELPER_NODE_BINARY_PATH);
+    return wrapper.uid === 0 &&
+      binary.uid === 0 &&
+      (wrapper.mode & 0o111) !== 0 &&
+      (binary.mode & 0o111) !== 0;
   } catch {
     return false;
   }
