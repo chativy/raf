@@ -179,6 +179,9 @@ background, waits until the mount and bridge are ready, then returns to the
 shell. `npm run up` is an alias for `raf mount`. Create an agent in another
 terminal.
 
+Finder displays the mounted volume as `RAF (<mount-basename>)`, for example
+`RAF (mount)` for the default mountpoint.
+
 Multiple independent mounts can run in separate terminals:
 
 ```bash
