@@ -828,3 +828,7 @@ go test ./...
 ```
 
 Set `RAF_DEBUG=1` before `mount` to log FUSE requests.
+
+## License
+
+RAF is licensed under the [MIT License](LICENSE).
