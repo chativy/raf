@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Models } from "@earendil-works/pi-ai/models";
 import type { AssistantMessage, ToolCall } from "@earendil-works/pi-ai";
@@ -176,20 +177,17 @@ export class DurableAgent {
     const userSystemPromptPath =
       options.userSystemPromptPath ?? join(homedir(), ".raf", "system.md");
     const mountSystemPromptFile = mountSystemPromptPath(options.stateRoot);
+    const builtInSystemPrompt = renderSystemPrompt(
+      await readRequiredSystemPrompt(builtInSystemPromptPath()),
+      options.agentId,
+    );
     registry.install(options.codingTools ?? CodingTools);
     registry.install(
       defineExtension({
         name: "raf",
         tools: [askUser],
         sections: [
-          section(
-            "raf",
-            () =>
-              `You are executing filesystem agent ${options.agentId}. Work only inside the provided working directory. ` +
-              "Reading advertised system or mount skill files outside it is allowed. " +
-              "Use ask_user when a human decision is required.",
-            { tag: false },
-          ),
+          section("raf", () => builtInSystemPrompt, { tag: false }),
           section("user-system-prompt", () => readSystemPrompt(userSystemPromptPath), {
             tag: false,
           }),
@@ -591,4 +589,23 @@ async function readSystemPrompt(path: string): Promise<string | undefined> {
     }
     throw error;
   }
+}
+
+async function readRequiredSystemPrompt(path: string): Promise<string> {
+  const text = (await readFile(path, "utf8")).trim();
+  if (text === "") throw new Error(`system prompt is empty: ${path}`);
+  return text;
+}
+
+function builtInSystemPromptPath(): string {
+  return fileURLToPath(
+    new URL(
+      import.meta.url.endsWith(".ts") ? "../prompts/system.md" : "../../prompts/system.md",
+      import.meta.url,
+    ),
+  );
+}
+
+function renderSystemPrompt(template: string, agentId: string): string {
+  return template.replaceAll("{{agentId}}", agentId);
 }

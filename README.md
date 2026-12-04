@@ -341,7 +341,7 @@ cwd. The configured lower directory is never modified.
 
 RAF composes system instructions in this order:
 
-1. Built-in RAF execution and tool instructions
+1. Built-in RAF execution and tool instructions from `<RAF installation>/prompts/system.md`
 2. User-level instructions from `~/.raf/system.md`
 3. Mount-level instructions from `<mount>/system.md`
 4. The advertised skill index
