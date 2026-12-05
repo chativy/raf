@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -179,6 +181,9 @@ func ensureSessionDirectory(sessionsRoot, relative string) (string, error) {
 			if err := os.MkdirAll(current, 0o700); err != nil {
 				return "", err
 			}
+			if err := grantSessionAccess(current); err != nil {
+				return "", err
+			}
 			continue
 		}
 		if err := os.MkdirAll(current, 0o711); err != nil {
@@ -187,8 +192,31 @@ func ensureSessionDirectory(sessionsRoot, relative string) (string, error) {
 		if err := os.Chmod(current, 0o711); err != nil {
 			return "", err
 		}
+		if err := grantSessionAccess(current); err != nil {
+			return "", err
+		}
 	}
 	return current, nil
+}
+
+func grantSessionAccess(path string) error {
+	if runtime.GOOS != "darwin" {
+		return nil
+	}
+	uid := callerUID()
+	if uid == 0 {
+		return nil
+	}
+	account, err := user.LookupId(strconv.FormatUint(uint64(uid), 10))
+	if err != nil {
+		return fmt.Errorf("lookup caller uid %d: %w", uid, err)
+	}
+	rule := fmt.Sprintf("user:%s allow read,write,append,execute,delete", account.Username)
+	output, err := exec.Command("chmod", "+a", rule, path).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("grant session access to %s: %s", path, strings.TrimSpace(string(output)))
+	}
+	return nil
 }
 
 func authorizeCaller(stateRoot string) error {
