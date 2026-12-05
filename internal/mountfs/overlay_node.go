@@ -51,10 +51,21 @@ func (n *overlayNode) currentLayers() (overlay.Layers, error) {
 }
 
 func (n *overlayNode) Access(ctx context.Context, mask uint32) syscall.Errno {
-	if n.control.authorized(ctx, n.agentPath, writeAccess(mask)) {
-		return 0
+	if !n.control.authorized(ctx, n.agentPath, writeAccess(mask)) {
+		return accessDenied()
 	}
-	return accessDenied()
+	layers, err := n.currentLayers()
+	if err != nil {
+		return fs.ToErrno(err)
+	}
+	info, err := layers.Stat(n.relativePath())
+	if err != nil {
+		return fs.ToErrno(err)
+	}
+	if !n.control.modeAccessAllowed(ctx, n.agentPath, info, mask) {
+		return accessDenied()
+	}
+	return 0
 }
 
 func (n *overlayNode) Getattr(ctx context.Context, handle fs.FileHandle, out *fuse.AttrOut) syscall.Errno {

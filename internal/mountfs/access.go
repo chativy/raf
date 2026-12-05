@@ -3,6 +3,7 @@ package mountfs
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -25,6 +26,47 @@ type agentPathNode interface {
 
 func (c *controller) authorized(ctx context.Context, agentPath string, write bool) bool {
 	return c.identities.CanAccess(agentPath, c.callerUID(ctx), write)
+}
+
+func (c *controller) callerGID(ctx context.Context) uint32 {
+	caller, ok := fuse.FromContext(ctx)
+	if !ok {
+		return c.adminUID
+	}
+	return caller.Gid
+}
+
+func (c *controller) modeAccessAllowed(
+	ctx context.Context,
+	agentPath string,
+	info os.FileInfo,
+	mask uint32,
+) bool {
+	callerUID := c.callerUID(ctx)
+	if c.identities.IsAdmin(callerUID) || mask == 0 {
+		return true
+	}
+	owner := c.owner(agentPath)
+	permissions := uint32(info.Mode().Perm())
+	var bits uint32
+	switch {
+	case callerUID == owner.UID:
+		bits = permissions >> 6
+	case c.callerGID(ctx) == owner.GID:
+		bits = permissions >> 3
+	default:
+		bits = permissions
+	}
+	if mask&accessRead != 0 && bits&0o4 == 0 {
+		return false
+	}
+	if mask&accessWrite != 0 && bits&0o2 == 0 {
+		return false
+	}
+	if mask&accessExecute != 0 && bits&0o1 == 0 {
+		return false
+	}
+	return true
 }
 
 func (c *controller) canTraverse(ctx context.Context, agentPath string) bool {

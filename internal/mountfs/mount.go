@@ -111,7 +111,10 @@ func Mount(stateRoot, mountpoint string) (*Mounted, error) {
 		Debug:         os.Getenv("RAF_DEBUG") == "1",
 		FsName:        absoluteRoot,
 		Name:          "raf",
-		Options:       []string{"volname=" + mountVolumeName(absoluteMount)},
+		Options: []string{
+			"volname=" + mountVolumeName(absoluteMount),
+			"default_permissions",
+		},
 		DisableXAttrs: true,
 		MaxBackground: 32,
 		MaxWrite:      1 << 20,
