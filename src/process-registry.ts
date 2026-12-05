@@ -160,7 +160,7 @@ export class ProcessRegistry {
   async #notify(record: ProcessRecord): Promise<void> {
     const message = JSON.stringify({
       type: "background_process_exit",
-      id: record.id,
+      processId: record.id,
       agentId: record.agentId,
       command: record.command,
       cwd: record.cwd,

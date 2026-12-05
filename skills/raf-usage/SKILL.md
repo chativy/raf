@@ -119,7 +119,7 @@ children, but agents cannot access parents or siblings.
 
 The bridge records processes that remain after `bash` under the agent UID.
 When one exits, including a normal exit, the agent receives an `input` message
-with `type: "background_process_exit"`, the job `id`, command, cwd, PIDs,
+with `type: "background_process_exit"`, the job `processId`, command, cwd, PIDs,
 started and detected timestamps, status, and retained output. Unmount stops
 recorded jobs; remount restarts jobs whose desired state is still `running`.
 `raf kill` marks a job stopped so it will not be restarted on remount.

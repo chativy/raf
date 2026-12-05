@@ -38,7 +38,7 @@ test("background process exit notifies the agent with output", async () => {
   assert.equal(lines.length, 1);
   const notice = JSON.parse(lines[0] ?? "") as {
     readonly type?: string;
-    readonly id?: string;
+    readonly processId?: string;
     readonly command?: string;
     readonly pids?: readonly number[];
     readonly status?: string;
@@ -49,7 +49,7 @@ test("background process exit notifies the agent with output", async () => {
   assert.deepEqual(notice.pids, [1001]);
   assert.equal(notice.status, "exited");
   assert.equal(notice.lastOutput, "started\n");
-  assert.equal(notice.id, registry.list(identity.path)[0]?.id);
+  assert.equal(notice.processId, registry.list(identity.path)[0]?.id);
   assert.equal(registry.list(identity.path)[0]?.status, "exited");
   assert.equal(registry.list(identity.path)[0]?.desired, "stopped");
 });
