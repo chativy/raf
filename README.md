@@ -337,6 +337,18 @@ The agent directory remains the overlay root. Tool calls run with
 go to `agents/<agent-id>/upper`. State commands still run with the agent root as
 cwd. The configured lower directory is never modified.
 
+### POSIX Permissions on FSKit
+
+RAF enforces file modes on the operation that performs the work: `open` checks
+read and write access, directory creation checks the parent write and execute
+bits, and removal checks the parent directory rather than the removed file.
+`chmod` remains available to the owning execution identity.
+
+FSKit also sends permission probes before `stat` and `unlink`, and those probes
+cannot be distinguished from an application's `access(2)` call. Treat
+`access(2)` as advisory on RAF mounts. Actual reads, writes, creates, renames,
+and removals are still checked by RAF.
+
 ## System Prompts
 
 RAF composes system instructions in this order:

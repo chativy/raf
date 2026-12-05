@@ -406,6 +406,9 @@ func (n *agentNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut)
 	if !authorized && !traversable {
 		return nil, accessDenied()
 	}
+	if !n.control.agentRootModeAllowed(ctx, n.agentPath, n.agentDir, accessExecute) {
+		return nil, accessDenied()
+	}
 	if isCrontabTemporaryName(name) {
 		if !authorized {
 			return nil, accessDenied()
@@ -635,6 +638,14 @@ func (n *agentNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
 	if !n.control.authorized(ctx, n.agentPath, false) {
 		return fs.NewListDirStream(nil), 0
 	}
+	if !n.control.agentRootModeAllowed(
+		ctx,
+		n.agentPath,
+		n.agentDir,
+		accessRead|accessExecute,
+	) {
+		return nil, accessDenied()
+	}
 	if err := n.ensureControlFiles(); err != nil {
 		return nil, fs.ToErrno(err)
 	}
@@ -762,6 +773,9 @@ func (n *agentNode) Create(ctx context.Context, name string, flags uint32, mode 
 		return nil, nil, 0, syscall.ENOENT
 	}
 	if !n.control.authorized(ctx, n.agentPath, true) {
+		return nil, nil, 0, accessDenied()
+	}
+	if !n.control.agentRootModeAllowed(ctx, n.agentPath, n.agentDir, accessWrite|accessExecute) {
 		return nil, nil, 0, accessDenied()
 	}
 	if isCrontabTemporaryName(name) {
@@ -944,6 +958,9 @@ func (n *agentNode) Unlink(ctx context.Context, name string) syscall.Errno {
 	if !n.control.authorized(ctx, n.agentPath, true) {
 		return accessDenied()
 	}
+	if !n.control.agentRootModeAllowed(ctx, n.agentPath, n.agentDir, accessWrite|accessExecute) {
+		return accessDenied()
+	}
 	if !n.control.agentDeletionAllowed(n.agentDir) {
 		return syscall.EBUSY
 	}
@@ -993,6 +1010,9 @@ func (n *agentNode) Rmdir(ctx context.Context, name string) syscall.Errno {
 	if !n.control.authorized(ctx, n.agentPath, true) {
 		return accessDenied()
 	}
+	if !n.control.agentRootModeAllowed(ctx, n.agentPath, n.agentDir, accessWrite|accessExecute) {
+		return accessDenied()
+	}
 	if !n.control.agentDeletionAllowed(n.agentDir) {
 		return syscall.EBUSY
 	}
@@ -1027,6 +1047,9 @@ func (n *agentNode) Mkdir(ctx context.Context, name string, mode uint32, out *fu
 		return nil, syscall.ENOENT
 	}
 	if !n.control.authorized(ctx, n.agentPath, true) {
+		return nil, accessDenied()
+	}
+	if !n.control.agentRootModeAllowed(ctx, n.agentPath, n.agentDir, accessWrite|accessExecute) {
 		return nil, accessDenied()
 	}
 	if isReservedAgentName(name) {
@@ -1072,6 +1095,9 @@ func (n *agentNode) Rename(ctx context.Context, name string, newParent fs.InodeE
 		return accessDenied()
 	}
 	if !n.control.authorized(ctx, n.agentPath, true) {
+		return accessDenied()
+	}
+	if !n.control.agentRootModeAllowed(ctx, n.agentPath, n.agentDir, accessWrite|accessExecute) {
 		return accessDenied()
 	}
 	destination, ok := newParent.(*overlayNode)
@@ -1150,6 +1176,15 @@ func (n *agentNode) Rename(ctx context.Context, name string, newParent fs.InodeE
 		))
 	}
 	if isControlTemporaryName(name) {
+		return accessDenied()
+	}
+	if !n.control.pathModeAllowed(
+		ctx,
+		n.agentPath,
+		n.agentDir,
+		newParentPath,
+		accessWrite|accessExecute,
+	) {
 		return accessDenied()
 	}
 	layers, err := n.control.layersFor(n.agentPath, n.agentDir)

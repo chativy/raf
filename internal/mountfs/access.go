@@ -57,7 +57,9 @@ func (c *controller) modeAccessAllowed(
 	default:
 		bits = permissions
 	}
-	// FSKit uses ACCESS(R_OK) as a stat preflight, so read is enforced by open instead.
+	if mask&accessRead != 0 && bits&0o4 == 0 {
+		return false
+	}
 	if mask&accessWrite != 0 && bits&0o2 == 0 {
 		return false
 	}
@@ -65,6 +67,33 @@ func (c *controller) modeAccessAllowed(
 		return false
 	}
 	return true
+}
+
+func (c *controller) pathModeAllowed(
+	ctx context.Context,
+	agentPath string,
+	agentDir string,
+	relative string,
+	mask uint32,
+) bool {
+	layers, err := c.layersFor(agentPath, agentDir)
+	var info os.FileInfo
+	if err == nil {
+		info, err = layers.Stat(relative)
+	}
+	if err != nil && relative == "." {
+		info, err = os.Stat(agentDir)
+	}
+	return err == nil && c.modeAccessAllowed(ctx, agentPath, info, mask)
+}
+
+func (c *controller) agentRootModeAllowed(
+	ctx context.Context,
+	agentPath string,
+	agentDir string,
+	mask uint32,
+) bool {
+	return c.pathModeAllowed(ctx, agentPath, agentDir, ".", mask)
 }
 
 func (c *controller) canTraverse(ctx context.Context, agentPath string) bool {

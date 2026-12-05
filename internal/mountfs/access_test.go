@@ -12,7 +12,7 @@ import (
 	"github.com/hanwen/go-fuse/v3/fuse"
 )
 
-func TestOverlayAccessHonorsWriteAndExecuteModes(t *testing.T) {
+func TestOverlayOperationsEnforceModesWithoutBlockingFSKitAccess(t *testing.T) {
 	root := t.TempDir()
 	agentsRoot := filepath.Join(root, "agents")
 	agentDir := filepath.Join(agentsRoot, "agent-1")
@@ -64,11 +64,13 @@ func TestOverlayAccessHonorsWriteAndExecuteModes(t *testing.T) {
 		agentPath: "agent-1",
 		control:   control,
 	}
-	if errno := fileNode.Access(agentContext, accessRead); errno != 0 {
-		t.Fatalf("read access = %v", errno)
+	// FSKit uses ACCESS for stat and unlink preflights, so modes are enforced by
+	// the operation that actually reads, writes, creates, or removes.
+	if errno := fileNode.Access(agentContext, accessRead|accessWrite); errno != 0 {
+		t.Fatalf("FSKit access preflight = %v", errno)
 	}
-	if errno := fileNode.Access(agentContext, accessWrite); errno != syscall.EACCES {
-		t.Fatalf("write access = %v, want EACCES", errno)
+	if _, _, errno := fileNode.Open(agentContext, syscall.O_WRONLY|syscall.O_TRUNC); errno != syscall.EACCES {
+		t.Fatalf("open read-only file for write = %v, want EACCES", errno)
 	}
 	directoryNode := &overlayNode{
 		relative:  "read-only-dir",
@@ -76,11 +78,17 @@ func TestOverlayAccessHonorsWriteAndExecuteModes(t *testing.T) {
 		agentPath: "agent-1",
 		control:   control,
 	}
-	if errno := directoryNode.Access(agentContext, accessRead|accessExecute); errno != 0 {
-		t.Fatalf("directory access = %v", errno)
+	if _, errno := directoryNode.Readdir(agentContext); errno != 0 {
+		t.Fatalf("read-only directory Readdir = %v", errno)
 	}
-	if errno := directoryNode.Access(agentContext, accessWrite); errno != syscall.EACCES {
-		t.Fatalf("directory write access = %v, want EACCES", errno)
+	if _, _, _, errno := directoryNode.Create(
+		agentContext,
+		"new.txt",
+		0,
+		0o644,
+		&fuse.EntryOut{},
+	); errno != syscall.EACCES {
+		t.Fatalf("create in read-only directory = %v, want EACCES", errno)
 	}
 
 	modeZeroNode := &overlayNode{
@@ -89,12 +97,11 @@ func TestOverlayAccessHonorsWriteAndExecuteModes(t *testing.T) {
 		agentPath: "agent-1",
 		control:   control,
 	}
-	// FSKit probes ACCESS(R_OK) before stat, so read permission is enforced by Open.
 	if errno := modeZeroNode.Access(agentContext, accessRead); errno != 0 {
 		t.Fatalf("stat preflight access = %v", errno)
 	}
-	if errno := modeZeroNode.Access(agentContext, accessWrite); errno != syscall.EACCES {
-		t.Fatalf("mode-zero write access = %v, want EACCES", errno)
+	if _, _, errno := modeZeroNode.Open(agentContext, syscall.O_RDONLY); errno != syscall.EACCES {
+		t.Fatalf("open mode-zero file for read = %v, want EACCES", errno)
 	}
 	input := &fuse.SetAttrIn{
 		SetAttrInCommon: fuse.SetAttrInCommon{
@@ -109,4 +116,30 @@ func TestOverlayAccessHonorsWriteAndExecuteModes(t *testing.T) {
 	if output.Mode&0o777 != 0o644 {
 		t.Fatalf("chmod result mode = %#o, want 0644", output.Mode&0o777)
 	}
+
+	parentNode := &overlayNode{
+		relative:  ".",
+		agentDir:  agentDir,
+		agentPath: "agent-1",
+		control:   control,
+	}
+	if errno := parentNode.Unlink(agentContext, "read-only.txt"); errno != 0 {
+		t.Fatalf("unlink read-only file = %v", errno)
+	}
+	var deleted fuse.AttrOut
+	if errno := fileNode.Getattr(agentContext, nil, &deleted); errno != syscall.ENOENT {
+		t.Fatalf("deleted file Getattr = %v, want ENOENT", errno)
+	}
+	if mode := stableAttr(mustStat(t, modeZeroPath)).Mode; mode != syscall.S_IFREG {
+		t.Fatalf("stable mode = %#o, want S_IFREG", mode)
+	}
+}
+
+func mustStat(t *testing.T, path string) os.FileInfo {
+	t.Helper()
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return info
 }

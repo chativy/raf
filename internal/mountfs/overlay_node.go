@@ -50,19 +50,42 @@ func (n *overlayNode) currentLayers() (overlay.Layers, error) {
 	return n.control.layersFor(n.agentPath, n.agentDir)
 }
 
-func (n *overlayNode) Access(ctx context.Context, mask uint32) syscall.Errno {
-	if !n.control.authorized(ctx, n.agentPath, writeAccess(mask)) {
-		return accessDenied()
-	}
-	layers, err := n.currentLayers()
-	if err != nil {
-		return fs.ToErrno(err)
-	}
-	info, err := layers.Stat(n.relativePath())
+func (n *overlayNode) checkPathMode(
+	ctx context.Context,
+	layers overlay.Layers,
+	relative string,
+	mask uint32,
+) syscall.Errno {
+	info, err := layers.Stat(relative)
 	if err != nil {
 		return fs.ToErrno(err)
 	}
 	if !n.control.modeAccessAllowed(ctx, n.agentPath, info, mask) {
+		return accessDenied()
+	}
+	return 0
+}
+
+func openAccessMask(flags uint32) uint32 {
+	var mask uint32
+	switch flags & syscall.O_ACCMODE {
+	case syscall.O_RDONLY:
+		mask = accessRead
+	case syscall.O_WRONLY:
+		mask = accessWrite
+	case syscall.O_RDWR:
+		mask = accessRead | accessWrite
+	}
+	if flags&syscall.O_TRUNC != 0 {
+		mask |= accessWrite
+	}
+	return mask
+}
+
+func (n *overlayNode) Access(ctx context.Context, mask uint32) syscall.Errno {
+	// FSKit also sends ACCESS before stat and unlink, so operation handlers
+	// enforce file and parent modes without blocking those internal probes.
+	if !n.control.authorized(ctx, n.agentPath, writeAccess(mask)) {
 		return accessDenied()
 	}
 	return 0
@@ -97,6 +120,9 @@ func (n *overlayNode) Lookup(ctx context.Context, name string, out *fuse.EntryOu
 	if err != nil {
 		return nil, fs.ToErrno(err)
 	}
+	if errno := n.checkPathMode(ctx, layers, n.relativePath(), accessExecute); errno != 0 {
+		return nil, errno
+	}
 	info, err := layers.Stat(relative)
 	if err != nil {
 		return nil, fs.ToErrno(err)
@@ -121,6 +147,9 @@ func (n *overlayNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno)
 	if err != nil {
 		return nil, fs.ToErrno(err)
 	}
+	if errno := n.checkPathMode(ctx, layers, n.relativePath(), accessRead|accessExecute); errno != 0 {
+		return nil, errno
+	}
 	entries, err := layers.ReadDir(n.relativePath())
 	if err != nil {
 		return nil, fs.ToErrno(err)
@@ -144,6 +173,13 @@ func (n *overlayNode) Open(ctx context.Context, flags uint32) (fs.FileHandle, ui
 		return nil, 0, fs.ToErrno(err)
 	}
 	relative := n.relativePath()
+	info, err := layers.Stat(relative)
+	if err != nil {
+		return nil, 0, fs.ToErrno(err)
+	}
+	if !n.control.modeAccessAllowed(ctx, n.agentPath, info, openAccessMask(flags)) {
+		return nil, 0, accessDenied()
+	}
 	file, err := layers.Open(relative, int(flags))
 	if err != nil {
 		return nil, 0, fs.ToErrno(err)
@@ -164,6 +200,9 @@ func (n *overlayNode) Create(ctx context.Context, name string, flags uint32, mod
 	layers, err := n.currentLayers()
 	if err != nil {
 		return nil, nil, 0, fs.ToErrno(err)
+	}
+	if errno := n.checkPathMode(ctx, layers, n.relativePath(), accessWrite|accessExecute); errno != 0 {
+		return nil, nil, 0, errno
 	}
 	file, err := layers.Create(n.relativePath(), name, int(flags), mode)
 	if err != nil {
@@ -204,6 +243,9 @@ func (n *overlayNode) Mkdir(ctx context.Context, name string, mode uint32, out *
 	if err != nil {
 		return nil, fs.ToErrno(err)
 	}
+	if errno := n.checkPathMode(ctx, layers, n.relativePath(), accessWrite|accessExecute); errno != 0 {
+		return nil, errno
+	}
 	if err := layers.Mkdir(n.relativePath(), name, mode); err != nil {
 		return nil, fs.ToErrno(err)
 	}
@@ -242,6 +284,9 @@ func (n *overlayNode) Unlink(ctx context.Context, name string) syscall.Errno {
 	if err != nil {
 		return fs.ToErrno(err)
 	}
+	if errno := n.checkPathMode(ctx, layers, n.relativePath(), accessWrite|accessExecute); errno != 0 {
+		return errno
+	}
 	return fs.ToErrno(layers.RemoveFile(relative))
 }
 
@@ -256,6 +301,9 @@ func (n *overlayNode) Rmdir(ctx context.Context, name string) syscall.Errno {
 	layers, err := n.currentLayers()
 	if err != nil {
 		return fs.ToErrno(err)
+	}
+	if errno := n.checkPathMode(ctx, layers, n.relativePath(), accessWrite|accessExecute); errno != 0 {
+		return errno
 	}
 	return fs.ToErrno(layers.RemoveDir(relative))
 }
@@ -275,6 +323,12 @@ func (n *overlayNode) Rename(ctx context.Context, name string, newParent fs.Inod
 	layers, err := n.currentLayers()
 	if err != nil {
 		return fs.ToErrno(err)
+	}
+	if errno := n.checkPathMode(ctx, layers, n.relativePath(), accessWrite|accessExecute); errno != 0 {
+		return errno
+	}
+	if errno := n.checkPathMode(ctx, layers, parent.relativePath(), accessWrite|accessExecute); errno != 0 {
+		return errno
 	}
 	return fs.ToErrno(layers.Rename(oldRelative, parent.relativePath(), newName, flags))
 }
@@ -298,7 +352,11 @@ func (n *overlayNode) Opendir(ctx context.Context) syscall.Errno {
 	if !n.control.authorized(ctx, n.agentPath, false) {
 		return accessDenied()
 	}
-	return 0
+	layers, err := n.currentLayers()
+	if err != nil {
+		return fs.ToErrno(err)
+	}
+	return n.checkPathMode(ctx, layers, n.relativePath(), accessRead|accessExecute)
 }
 
 func (n *overlayNode) Statfs(ctx context.Context, out *fuse.StatfsOut) syscall.Errno {
@@ -387,7 +445,7 @@ func setStat(out *fuse.AttrOut, info os.FileInfo) {
 }
 
 func stableAttr(info os.FileInfo) fs.StableAttr {
-	result := fs.StableAttr{Mode: posixMode(info.Mode())}
+	result := fs.StableAttr{Mode: posixMode(info.Mode()) & syscall.S_IFMT}
 	if stat, ok := info.Sys().(*syscall.Stat_t); ok {
 		result.Ino = stat.Ino
 	}
