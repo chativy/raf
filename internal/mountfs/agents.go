@@ -325,7 +325,12 @@ func (n *subagentsNode) Rmdir(ctx context.Context, name string) syscall.Errno {
 	if err := agent.ValidateID(name); err != nil {
 		return syscall.ENOENT
 	}
-	return fs.ToErrno(n.control.removeAgent(filepath.Join(n.parentPath, name), n.control.callerUID(ctx)))
+	callerUID := n.control.callerUID(ctx)
+	err := n.control.removeAgent(filepath.Join(n.parentPath, name), callerUID)
+	if err != nil {
+		log.Printf("subagent rmdir failed: parent=%q name=%q caller=%d error=%v", n.parentPath, name, callerUID, err)
+	}
+	return fs.ToErrno(err)
 }
 
 func (n *subagentsNode) Rename(ctx context.Context, name string, newParent fs.InodeEmbedder, newName string, flags uint32) syscall.Errno {
