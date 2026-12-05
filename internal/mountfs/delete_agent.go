@@ -164,6 +164,27 @@ func removeAgentDirectory(path string) error {
 	return os.RemoveAll(path)
 }
 
+func isOrphanedAgentDirectory(path string) bool {
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		return false
+	}
+	hasWorkspaceLayer := false
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			return false
+		}
+		switch entry.Name() {
+		case agent.EmptyLowerDirName, agent.UpperDirName:
+			hasWorkspaceLayer = true
+		case agent.SubagentsDirName, agent.InquiriesDirName, "work":
+		default:
+			return false
+		}
+	}
+	return hasWorkspaceLayer
+}
+
 func (c *controller) agentDeletionAllowed(agentDir string) bool {
 	record, err := status.Read(agentDir)
 	if errors.Is(err, os.ErrNotExist) {

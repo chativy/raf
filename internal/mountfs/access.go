@@ -18,6 +18,8 @@ const (
 	accessExecute = 0x1
 	accessWrite   = 0x2
 	accessRead    = 0x4
+
+	directoryCachePurgeFlags = fuse.FOPEN_PURGE_ATTR | fuse.FOPEN_PURGE_UBC
 )
 
 type agentPathNode interface {

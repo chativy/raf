@@ -535,6 +535,22 @@ func (c *controller) discoverAgents(parentPath, directory string) error {
 		if parentPath != "" {
 			agentPath = filepath.Join(parentPath, entry.Name())
 		}
+		agentDir := agent.StoragePath(c.agentsRoot, agentPath)
+		if _, exists := c.identities.Record(agentPath); !exists && isOrphanedAgentDirectory(agentDir) {
+			if err := os.RemoveAll(agentDir); err != nil {
+				return fmt.Errorf("remove orphaned agent workspace: %w", err)
+			}
+			sessionPath := filepath.Join(
+				filepath.Dir(c.agentsRoot),
+				".raf",
+				"sessions",
+				agent.StorageRelative(agentPath),
+			)
+			if err := os.RemoveAll(sessionPath); err != nil {
+				return fmt.Errorf("remove orphaned agent session: %w", err)
+			}
+			continue
+		}
 		if _, err := c.identities.Ensure(agentPath, c.adminUID); err != nil {
 			return err
 		}
@@ -544,7 +560,6 @@ func (c *controller) discoverAgents(parentPath, directory string) error {
 		if err := c.ensurePhysicalControls(agentPath); err != nil {
 			return err
 		}
-		agentDir := agent.StoragePath(c.agentsRoot, agentPath)
 		if _, err := os.Stat(filepath.Join(agentDir, agent.StatusFileName)); errors.Is(err, os.ErrNotExist) {
 			if err := c.writeStatus(agentPath, agentDir, status.Setup, "agent discovered"); err != nil {
 				return err

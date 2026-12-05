@@ -164,6 +164,17 @@ func (n *overlayNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno)
 	return fs.NewListDirStream(result), 0
 }
 
+func (n *overlayNode) OpendirHandle(
+	ctx context.Context,
+	flags uint32,
+) (fs.FileHandle, uint32, syscall.Errno) {
+	stream, errno := n.Readdir(ctx)
+	if errno != 0 {
+		return nil, 0, errno
+	}
+	return stream, directoryCachePurgeFlags, 0
+}
+
 func (n *overlayNode) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint32, syscall.Errno) {
 	if !n.control.authorized(ctx, n.agentPath, writeOpen(flags)) {
 		return nil, 0, accessDenied()

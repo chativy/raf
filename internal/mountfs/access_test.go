@@ -135,6 +135,58 @@ func TestOverlayOperationsEnforceModesWithoutBlockingFSKitAccess(t *testing.T) {
 	}
 }
 
+func TestAgentsDirectoryOpenPurgesFSKitCache(t *testing.T) {
+	root := t.TempDir()
+	agentsRoot := filepath.Join(root, "agents")
+	if err := os.MkdirAll(agentsRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	identities, err := identity.Open(root, 501)
+	if err != nil {
+		t.Fatal(err)
+	}
+	control := &controller{identities: identities, adminUID: 501, agentsRoot: agentsRoot}
+	adminContext := fuse.NewContext(
+		context.Background(),
+		fuse.Caller{Owner: fuse.Owner{Uid: 501, Gid: 20}},
+	)
+	_, flags, errno := (&agentsRootNode{control: control}).OpendirHandle(adminContext, 0)
+	if errno != 0 {
+		t.Fatalf("agents OpendirHandle = %v", errno)
+	}
+	if flags != directoryCachePurgeFlags {
+		t.Fatalf("directory cache flags = %#x, want %#x", flags, directoryCachePurgeFlags)
+	}
+}
+
+func TestDiscoveryRemovesIdentitylessAgentDirectories(t *testing.T) {
+	root := t.TempDir()
+	agentsRoot := filepath.Join(root, "agents")
+	orphan := filepath.Join(agentsRoot, "orphan")
+	for _, directory := range []string{
+		filepath.Join(orphan, agent.EmptyLowerDirName),
+		filepath.Join(orphan, agent.UpperDirName),
+	} {
+		if err := os.MkdirAll(directory, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	identities, err := identity.Open(root, 501)
+	if err != nil {
+		t.Fatal(err)
+	}
+	control := &controller{identities: identities, adminUID: 501, agentsRoot: agentsRoot}
+	if err := control.discoverAgents("", agentsRoot); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(orphan); !os.IsNotExist(err) {
+		t.Fatalf("orphaned agent directory still exists: %v", err)
+	}
+	if _, exists := identities.Record("orphan"); exists {
+		t.Fatal("orphaned agent identity was restored")
+	}
+}
+
 func mustStat(t *testing.T, path string) os.FileInfo {
 	t.Helper()
 	info, err := os.Stat(path)

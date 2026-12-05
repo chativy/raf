@@ -201,6 +201,17 @@ func (n *agentsRootNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Err
 	return fs.NewListDirStream(result), 0
 }
 
+func (n *agentsRootNode) OpendirHandle(
+	ctx context.Context,
+	flags uint32,
+) (fs.FileHandle, uint32, syscall.Errno) {
+	stream, errno := n.Readdir(ctx)
+	if errno != 0 {
+		return nil, 0, errno
+	}
+	return stream, directoryCachePurgeFlags, 0
+}
+
 func (n *agentsRootNode) Mkdir(ctx context.Context, name string, mode uint32, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
 	callerUID := n.control.callerUID(ctx)
 	if !n.control.identities.CanCreate("", callerUID) {
@@ -295,6 +306,17 @@ func (n *subagentsNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errn
 		result = append(result, fuse.DirEntry{Name: entry.Name(), Mode: posixMode(info.Mode())})
 	}
 	return fs.NewListDirStream(result), 0
+}
+
+func (n *subagentsNode) OpendirHandle(
+	ctx context.Context,
+	flags uint32,
+) (fs.FileHandle, uint32, syscall.Errno) {
+	stream, errno := n.Readdir(ctx)
+	if errno != 0 {
+		return nil, 0, errno
+	}
+	return stream, directoryCachePurgeFlags, 0
 }
 
 func (n *subagentsNode) Mkdir(ctx context.Context, name string, mode uint32, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
@@ -765,7 +787,7 @@ func (n *agentNode) OpendirHandle(ctx context.Context, flags uint32) (fs.FileHan
 	if errno != 0 {
 		return nil, 0, errno
 	}
-	return stream, 0, 0
+	return stream, directoryCachePurgeFlags, 0
 }
 
 func (n *agentNode) Create(ctx context.Context, name string, flags uint32, mode uint32, out *fuse.EntryOut) (*fs.Inode, fs.FileHandle, uint32, syscall.Errno) {
