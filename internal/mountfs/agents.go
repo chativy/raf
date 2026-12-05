@@ -4,6 +4,7 @@ package mountfs
 import (
 	"context"
 	"errors"
+	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -260,6 +261,12 @@ func (n *subagentsNode) Lookup(ctx context.Context, name string, out *fuse.Entry
 		return nil, syscall.ENOENT
 	}
 	childPath := filepath.Join(n.parentPath, name)
+	if _, exists := n.control.identities.Record(childPath); !exists {
+		if !n.control.identities.CanCreate(n.parentPath, n.control.callerUID(ctx)) {
+			return nil, accessDenied()
+		}
+		return nil, syscall.ENOENT
+	}
 	if !n.control.authorized(ctx, childPath, false) {
 		return nil, accessDenied()
 	}
@@ -293,9 +300,14 @@ func (n *subagentsNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errn
 func (n *subagentsNode) Mkdir(ctx context.Context, name string, mode uint32, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
 	callerUID := n.control.callerUID(ctx)
 	if !n.control.identities.CanCreate(n.parentPath, callerUID) {
+		log.Printf("subagent mkdir denied: parent=%q name=%q caller=%d", n.parentPath, name, callerUID)
 		return nil, accessDenied()
 	}
-	return n.createAgent(ctx, n.parentPath, name, mode, out)
+	inode, errno := n.createAgent(ctx, n.parentPath, name, mode, out)
+	if errno != 0 {
+		log.Printf("subagent mkdir failed: parent=%q name=%q caller=%d error=%v", n.parentPath, name, callerUID, errno)
+	}
+	return inode, errno
 }
 
 func (n *subagentsNode) Create(context.Context, string, uint32, uint32, *fuse.EntryOut) (*fs.Inode, fs.FileHandle, uint32, syscall.Errno) {

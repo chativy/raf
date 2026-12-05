@@ -744,6 +744,68 @@ func TestAgentRmdirDeletesWorkspaceSessionAndIdentity(t *testing.T) {
 	}
 }
 
+func TestAgentUidCanCreateDirectSubagent(t *testing.T) {
+	root := t.TempDir()
+	agentsRoot := filepath.Join(root, "agents")
+	parentDir := filepath.Join(agentsRoot, "parent")
+	for _, directory := range []string{parentDir, filepath.Join(parentDir, agent.SubagentsDirName)} {
+		if err := os.MkdirAll(directory, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chmod(filepath.Join(parentDir, agent.SubagentsDirName), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	identities, err := identity.Open(root, 501)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent, err := identities.Ensure("parent", 501)
+	if err != nil {
+		t.Fatal(err)
+	}
+	control := &controller{identities: identities, adminUID: 501, agentsRoot: agentsRoot}
+	loopback, err := fs.NewLoopbackRoot(agentsRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fileSystem := fs.NewNodeFS(newRoot(root, loopback, control), &fs.Options{})
+	ctx := context.Background()
+	var rootAgents fuse.EntryOut
+	if errno := fileSystem.Lookup(ctx, &fuse.InHeader{NodeId: 1}, agent.SubagentsDirName, &rootAgents); errno != 0 {
+		t.Fatal(errno)
+	}
+	var parentEntry fuse.EntryOut
+	if errno := fileSystem.Lookup(ctx, &fuse.InHeader{NodeId: rootAgents.NodeId}, "parent", &parentEntry); errno != 0 {
+		t.Fatal(errno)
+	}
+	var childAgents fuse.EntryOut
+	if errno := fileSystem.Lookup(ctx, &fuse.InHeader{NodeId: parentEntry.NodeId}, agent.SubagentsDirName, &childAgents); errno != 0 {
+		t.Fatal(errno)
+	}
+	childCtx := &fuse.InHeader{
+		NodeId: childAgents.NodeId,
+		Caller: fuse.Caller{Owner: fuse.Owner{Uid: parent.UID, Gid: 20}},
+	}
+	var absent fuse.EntryOut
+	if errno := fileSystem.Lookup(ctx, childCtx, "child", &absent); errno != syscall.ENOENT {
+		t.Fatalf("lookup missing child errno = %v, want ENOENT", errno)
+	}
+	var child fuse.EntryOut
+	if errno := fileSystem.Mkdir(ctx, &fuse.MkdirIn{
+		InHeader: fuse.InHeader{
+			NodeId: childAgents.NodeId,
+			Caller: fuse.Caller{Owner: fuse.Owner{Uid: parent.UID, Gid: 20}},
+		},
+		Mode: 0o755,
+	}, "child", &child); errno != 0 {
+		t.Fatalf("mkdir child: %v", errno)
+	}
+	if _, exists := identities.Record("parent/child"); !exists {
+		t.Fatal("child identity was not allocated")
+	}
+}
+
 func TestRemoveAgentDeletesNestedWorkspaceSessionAndIdentity(t *testing.T) {
 	root := t.TempDir()
 	agentsRoot := filepath.Join(root, "agents")
