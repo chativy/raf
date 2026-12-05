@@ -6,6 +6,7 @@ import { createModels } from "@earendil-works/pi-ai/models";
 import type { ToolExecutionApi, ToolExecutionResult, ToolRegistration } from "@earendil-works/pi-durable";
 import { CodingTools } from "@earendil-works/pi-durable/tools";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
+import { createToolEnvironment } from "./tool-environment.ts";
 
 const MAX_OUTPUT_BYTES = 50 * 1024;
 const MAX_OUTPUT_LINES = 2_000;
@@ -31,7 +32,7 @@ export async function executeToolRequest(
   const api = {
     env: new NodeExecutionEnv({
       cwd: request.cwd,
-      ...(request.env === undefined ? {} : { shellEnv: request.env }),
+      shellEnv: await createToolEnvironment(request.cwd, request.env),
       ...(request.shellPath === undefined ? {} : { shellPath: request.shellPath }),
     }),
     models: createModels(),

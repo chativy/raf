@@ -825,6 +825,17 @@ process UID for development.
 For split debugging, `npm run bridge -- --state-root ./.rafstate/mount --mount-root ./mount`
 starts only the bridge.
 
+Tool calls on macOS put the selected Xcode or Command Line Tools Git directory
+before `/usr/bin` in `PATH`. This avoids the `/usr/bin/git` `xcrun` wrapper,
+which can block under synthetic agent UIDs. RAF also adds the tool cwd, agent
+root, selected template, and RAF installation directory to Git's
+`safe.directory` command configuration. Additional repositories can be listed
+in `RAF_GIT_SAFE_DIRECTORIES`, separated by `:`.
+
+Use `git ...` rather than an absolute `/usr/bin/git` path inside agent tools.
+If a Git process was already blocked before this environment was applied, cancel
+that tool or restart the agent; new tool calls use the corrected environment.
+
 ## Verify
 
 ```bash
