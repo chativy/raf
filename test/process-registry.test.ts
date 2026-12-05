@@ -34,9 +34,22 @@ test("background process exit notifies the agent with output", async () => {
   await registry.monitor(new Map([[identity.path, identity]]));
 
   const input = await readFile(join(agentDir, "input"), "utf8");
-  assert.match(input, /background process exited/);
-  assert.match(input, /python worker\.py/);
-  assert.match(input, /started/);
+  const lines = input.trim().split("\n");
+  assert.equal(lines.length, 1);
+  const notice = JSON.parse(lines[0] ?? "") as {
+    readonly type?: string;
+    readonly id?: string;
+    readonly command?: string;
+    readonly pids?: readonly number[];
+    readonly status?: string;
+    readonly lastOutput?: string;
+  };
+  assert.equal(notice.type, "background_process_exit");
+  assert.equal(notice.command, "python worker.py &");
+  assert.deepEqual(notice.pids, [1001]);
+  assert.equal(notice.status, "exited");
+  assert.equal(notice.lastOutput, "started\n");
+  assert.equal(notice.id, registry.list(identity.path)[0]?.id);
   assert.equal(registry.list(identity.path)[0]?.status, "exited");
   assert.equal(registry.list(identity.path)[0]?.desired, "stopped");
 });

@@ -158,14 +158,18 @@ export class ProcessRegistry {
   }
 
   async #notify(record: ProcessRecord): Promise<void> {
-    const message =
-      `[background process exited]\n` +
-      `id: ${record.id}\n` +
-      `command: ${record.command}\n` +
-      `cwd: ${record.cwd}\n` +
-      `detectedAt: ${new Date().toISOString()}\n` +
-      `last output:\n${record.lastOutput || "(no output)"}\n` +
-      `Restart it if needed.`;
+    const message = JSON.stringify({
+      type: "background_process_exit",
+      id: record.id,
+      agentId: record.agentId,
+      command: record.command,
+      cwd: record.cwd,
+      pids: record.pids,
+      startedAt: record.startedAt,
+      detectedAt: new Date().toISOString(),
+      status: record.status,
+      lastOutput: record.lastOutput,
+    });
     await appendFile(join(mountedAgentDir(this.#options.mountRoot, record.agentId), "input"), `${message}\n`).catch(() => {});
   }
 

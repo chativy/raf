@@ -782,10 +782,12 @@ agent UID. Runtimes use JSONL Durable storage under
 
 After each bash call, service processes that remain under the agent execution
 UID are recorded in `.raf/processes.json`. The bridge monitors them and appends a
-message to the agent's `input` when a job exits, including normal exits, with
-the command and last retained output. `raf kill <agent> <job-id>` marks a job
-stopped so it does not restart after remount. Unmount terminates recorded jobs;
-the next mount restarts jobs whose desired state is still `running`.
+single-line JSON message to the agent's `input` when a job exits, including
+normal exits. The object has `type: "background_process_exit"` plus the job
+`id`, `command`, `cwd`, `pids`, start and detection timestamps, status, and last
+retained output. `raf kill <agent> <job-id>` marks a job stopped so it does not
+restart after remount. Unmount terminates recorded jobs; the next mount restarts
+jobs whose desired state is still `running`.
 
 Supported provider names are currently `openai` and `anthropic`. The Anthropic
 provider also accepts an Anthropic-compatible gateway:
