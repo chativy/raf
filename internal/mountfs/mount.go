@@ -113,7 +113,6 @@ func Mount(stateRoot, mountpoint string) (*Mounted, error) {
 		Name:          "raf",
 		Options: []string{
 			"volname=" + mountVolumeName(absoluteMount),
-			"default_permissions",
 		},
 		DisableXAttrs: true,
 		MaxBackground: 32,

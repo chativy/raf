@@ -57,9 +57,7 @@ func (c *controller) modeAccessAllowed(
 	default:
 		bits = permissions
 	}
-	if mask&accessRead != 0 && bits&0o4 == 0 {
-		return false
-	}
+	// FSKit uses ACCESS(R_OK) as a stat preflight, so read is enforced by open instead.
 	if mask&accessWrite != 0 && bits&0o2 == 0 {
 		return false
 	}
