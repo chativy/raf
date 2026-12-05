@@ -194,8 +194,9 @@ export class Bridge {
     this.#identities.set(agentId, identity);
     const agentDir = mountedAgentDir(this.#options.mountRoot, agentId);
     const directory = await directoryIdentity(agentDir);
-    await prepareSession(this.#options.stateRoot, agentId);
     const execPath = await this.#helperPath();
+    const sessionHelperAvailable = execPath !== undefined && await executable(execPath);
+    if (!sessionHelperAvailable) await prepareSession(this.#options.stateRoot, agentId);
     await ensureSessionAccess({
       stateRoot: this.#options.stateRoot,
       mountRoot: this.#options.mountRoot,
@@ -203,6 +204,7 @@ export class Bridge {
       ...(execPath === undefined ? {} : { execPath }),
       ...(execPath === undefined ? {} : { nodePath: helperNodePath() }),
     });
+    if (sessionHelperAvailable) await prepareSession(this.#options.stateRoot, agentId);
     const config = await readConfig(agentDir);
     const model = resolveModelConfig(config);
     const models =
@@ -470,6 +472,15 @@ async function helperAvailable(): Promise<boolean> {
   try {
     const info = await stat(INSTALLED_HELPER);
     return info.uid === 0 && (info.mode & 0o4000) !== 0 && (info.mode & 0o111) !== 0;
+  } catch {
+    return false;
+  }
+}
+
+async function executable(path: string): Promise<boolean> {
+  try {
+    await access(path);
+    return true;
   } catch {
     return false;
   }

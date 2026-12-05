@@ -152,8 +152,8 @@ func loadIdentity(stateRoot, agentPath string) (identityRecord, error) {
 func prepareSession(stateRoot string, record identityRecord) error {
 	controlRoot := filepath.Join(stateRoot, ".raf")
 	sessionsRoot := filepath.Join(controlRoot, "sessions")
-	directory := filepath.Join(sessionsRoot, storageRelative(record.Path))
-	if err := os.MkdirAll(directory, 0o700); err != nil {
+	directory, err := ensureSessionDirectory(sessionsRoot, storageRelative(record.Path))
+	if err != nil {
 		return fmt.Errorf("create session directory: %w", err)
 	}
 	for _, path := range []string{controlRoot, sessionsRoot} {
@@ -168,6 +168,27 @@ func prepareSession(stateRoot string, record identityRecord) error {
 		return err
 	}
 	return os.Chmod(directory, 0o700)
+}
+
+func ensureSessionDirectory(sessionsRoot, relative string) (string, error) {
+	components := strings.Split(filepath.Clean(relative), string(filepath.Separator))
+	current := sessionsRoot
+	for index, component := range components {
+		current = filepath.Join(current, component)
+		if index == len(components)-1 {
+			if err := os.MkdirAll(current, 0o700); err != nil {
+				return "", err
+			}
+			continue
+		}
+		if err := os.MkdirAll(current, 0o711); err != nil {
+			return "", err
+		}
+		if err := os.Chmod(current, 0o711); err != nil {
+			return "", err
+		}
+	}
+	return current, nil
 }
 
 func authorizeCaller(stateRoot string) error {
