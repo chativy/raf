@@ -321,9 +321,9 @@ export class Bridge {
         }
         const runtime = await this.#agentFor(identity.path);
         if (status.status === "queued") {
-          const event = await this.#committedSubmission(identity.path);
+          const event = await this.#committedInput(identity.path);
           if (event === undefined) {
-            process.stderr.write(`[bridge] ${identity.path}: queued submission was not found in the committed journal\n`);
+            process.stderr.write(`[bridge] ${identity.path}: queued input was not found in the committed journal\n`);
           } else {
             await runtime.agent.submit(event);
           }
@@ -334,7 +334,7 @@ export class Bridge {
     }
   }
 
-  async #committedSubmission(agentId: string): Promise<JournalEvent | undefined> {
+  async #committedInput(agentId: string): Promise<JournalEvent | undefined> {
     const journal = join(this.#options.stateRoot, ".raf", "events.jsonl");
     const cursorPath = join(this.#options.stateRoot, ".raf", "bridge-cursor.json");
     let offset = 0;
@@ -354,10 +354,7 @@ export class Bridge {
       } catch {
         continue;
       }
-      if (
-        (event.kind === "prompt" || event.kind === "input") &&
-        event.agentId === agentId
-      ) {
+      if (event.kind === "input" && event.agentId === agentId) {
         latest = event;
       }
     }
