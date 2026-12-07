@@ -71,15 +71,13 @@ func TestAgentReaddirReturnsUniqueNames(t *testing.T) {
 		agent.ConfigFileName,
 		agent.SubagentsDirName,
 		agent.PromptFileName,
+		agent.InputFileName,
 		agent.CronFileName,
 		"input.txt",
 	} {
 		if _, exists := seen[name]; !exists {
 			t.Fatalf("missing entry %q in %v", name, seen)
 		}
-	}
-	if _, exists := seen[agent.InputFileName]; exists {
-		t.Fatalf("input is visible while setup in %v", seen)
 	}
 	if _, exists := seen[agent.InquiryFileName]; exists {
 		t.Fatalf("inquiry is visible outside inquiry state in %v", seen)
@@ -398,7 +396,7 @@ func TestEmptyTemplateAllowsLocalConfigAndFiles(t *testing.T) {
 	}
 }
 
-func TestTemplatePromptRunsAfterBootstrapClose(t *testing.T) {
+func TestTemplatePromptWaitsForFirstInput(t *testing.T) {
 	root := t.TempDir()
 	agentsRoot := filepath.Join(root, "agents")
 	agentDir := filepath.Join(agentsRoot, "agent-1")
@@ -461,7 +459,7 @@ func TestTemplatePromptRunsAfterBootstrapClose(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if record.Status != status.Queued {
+	if record.Status != status.Setup {
 		t.Fatalf("status = %s", record.Status)
 	}
 	if data, err := os.ReadFile(filepath.Join(agentDir, agent.PromptFileName)); err != nil || string(data) != "Summarize @./input.txt" {

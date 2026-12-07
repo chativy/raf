@@ -194,6 +194,9 @@ export class DurableAgent {
           section("mount-system-prompt", () => readSystemPrompt(mountSystemPromptFile), {
             tag: false,
           }),
+          section("agent-prompt", () => readSystemPrompt(join(agentDir, "prompt")), {
+            tag: false,
+          }),
           ...(skills.length === 0
             ? []
             : [section("skills", () => skillPrompt(skills), { tag: false })]),
@@ -407,7 +410,7 @@ export class DurableAgent {
     this.#active += 1;
     try {
       await this.#stateFiles.writeStatus("running", `${event.kind} ${event.id}`);
-      if (event.kind === "prompt" && this.#active === 1) {
+      if (this.#active === 1) {
         this.#responseText = "";
         await this.#stateFiles.writeResponse("");
       }

@@ -28,8 +28,8 @@ Implemented:
 - creator and execution-owner separation
 - parent-created and user-created subagents
 - merged lower/upper agent-root overlay with copy-up and whiteouts
-- `prompt` write-close trigger and durable event journal
-- `input` append-only newline message file
+- `prompt` preparation file plus input-triggered durable event journal
+- always-visible append-only `input` message file
 - per-agent five-field `crontab` scheduling
 - `cancel` write-close virtual control for active agents
 - `.template` bootstrap and template-provided `config.json`
@@ -287,6 +287,7 @@ printf '%s\n' '../../../templates/fullset' \
   > mount/agents/agent-001/.template
 $EDITOR mount/agents/agent-001/config.json
 printf '%s\n' 'Summarize @./README.md' > mount/agents/agent-001/prompt
+printf '%s\n' 'Start with the current request.' >> mount/agents/agent-001/input
 ```
 
 Creating the agent directory leaves `.template` empty. This starts a standalone
@@ -318,9 +319,9 @@ the home directory. The bootstrap is selected from the trimmed contents of
 standalone working set instead of a template lower.
 
 If the selected template contains a non-empty `prompt`, closing `.template`
-copies that prompt to the agent root and commits it through the normal prompt
-trigger. Without a template prompt, the agent waits for the user to write
-`prompt`.
+copies that prompt to the agent root as preparation text. It does not start a
+model request. The first complete line appended to `input` starts the agent,
+whether or not `prompt` exists.
 
 System skills are discovered from `~/.pi/skills` and paths listed in
 `RAF_SYSTEM_SKILLS`. Agent skills are discovered from
@@ -356,10 +357,11 @@ RAF composes system instructions in this order:
 1. Built-in RAF execution and tool instructions from `<RAF installation>/prompts/system.md`
 2. User-level instructions from `~/.raf/system.md`
 3. Mount-level instructions from `<mount>/system.md`
-4. The advertised skill index
+4. Agent-level preparation text from `<agent>/prompt`
+5. The advertised skill index
 
-Both prompt files are optional, but a blank file contributes no section. The
-user-level file applies to every RAF mount started by that user:
+All instruction files are optional, but a blank file contributes no section.
+The user-level file applies to every RAF mount started by that user:
 
 ```bash
 mkdir -p ~/.raf
@@ -378,9 +380,9 @@ EOF
 ```
 
 The mount creator can write `system.md`; agents can read it but cannot change
-the system prompt that governs later requests. Each file is read immediately
-before every model request, so edits apply from the next request without a
-restart.
+it. Each file is read immediately before every model request, so edits apply
+from the next request without a restart. Writing `prompt` only prepares this
+agent-level instruction section; it does not submit a request.
 
 ## config.json
 
@@ -572,10 +574,10 @@ mount/agents/actual/
 ```
 
 Each agent receives a persistent UID/GID from the `45000-45999` range. The
-creator keeps provisioning access while status is `setup`. On `prompt`
-write-close, the agent becomes `queued`; creator write access is revoked and the
-execution identity owns the agent. A parent retains read access to child status,
-response, and completion files.
+creator keeps provisioning access while status is `setup`. On the first
+`input` record, the agent becomes `queued`; creator write access is revoked and
+the execution identity owns the agent. A parent retains read access to child
+status, response, and completion files.
 
 The allocated owner is recorded in `status.json`:
 
@@ -604,14 +606,16 @@ against the caller UID by the daemon.
 
 ## Control Files
 
-- `prompt` persists after write-close. A non-empty close validates referenced
-  `@path` files, sets status to `queued`, and appends one prompt event.
-- `input` is the single follow-up channel after `prompt`. Append one complete
+- `prompt` persists after write-close as agent-level preparation text. A
+  non-empty close validates referenced `@path` files but does not submit a
+  request or change the agent out of `setup`.
+- `input` is the submission channel. Append one complete
   newline-terminated JSON or text record per message. The daemon tails the file
   and commits each complete line independently. During an inquiry wait the next
   line answers the current question; in `queued`, `running`, or parked-tool
-  `waiting` it appends an input event; in `done` it starts another Durable turn.
-  It is hidden in `setup`, `failed`, and `canceled`.
+  `waiting` it appends an input event; in `setup` it starts the first request;
+  in `done` it starts another Durable turn. It is hidden only in `failed` and
+  `canceled`.
 - `crontab` schedules shell commands for the agent using standard five-field
   cron syntax. Commands run in `work/` under the agent execution identity.
 - `cron.jsonl` records scheduled command start and end events, including the
@@ -621,8 +625,8 @@ against the caller UID by the daemon.
 - `.template` is an agent-local bootstrap file. Its trimmed, non-empty contents
   select the overlay lower directory and make the template's `config.json` the
   initial logical agent config. If that template has a non-empty `prompt`, it is
-  copied to the agent prompt and committed on close. An empty value uses the
-  agent-local working set.
+  copied to the agent prompt as preparation text and waits for `input`. An
+  empty value uses the agent-local working set.
 - `cancel` is visible only while status is `queued`, `running`, or `waiting`.
   Write and close a reason, or write an empty file, to move the agent to
   `canceled` and abort its active Durable run. Reads return EOF.
@@ -633,8 +637,9 @@ against the caller UID by the daemon.
   `by-status/queued/actual/child/.agent`.
 
 `prompt` is created automatically on first agent lookup. `input` is a physical
-append file exposed while the agent accepts follow-up messages. Its existing
-lines remain readable until the next prompt resets the file.
+append file exposed from `setup` onward, so an agent can start without a prompt.
+Existing input lines remain readable for inspection; they are not truncated by
+prompt edits.
 
 Answer an inquiry with either plain text:
 
@@ -733,8 +738,8 @@ completed result.
 
 | Status | Entered by |
 | --- | --- |
-| `setup` | Agent creation or discovery; an empty prompt also leaves the agent in setup. |
-| `queued` | Non-empty `prompt` write-close. |
+| `setup` | Agent creation or discovery; prompt preparation does not leave setup. |
+| `queued` | First `input` record committed from setup. |
 | `running` | The bridge dispatches a prompt or input to the agent runtime, or an inquiry answer resumes it. |
 | `waiting` | `ask_user` or a tool parked in a waiting/sleeping state. |
 | `done` | Every active submission settled successfully. |
@@ -806,14 +811,14 @@ Anthropic-compatible endpoints can be selected by `model.baseUrl` in
 `direnv exec ..` loads the parent `.envrc` so `ANTHROPIC_AUTH_TOKEN` is available
 to both the bridge and its temporary helper processes.
 
-Prompts and follow-up inputs are submitted with their event ID as the Durable
+Input-triggered requests are submitted with their event ID as the Durable
 `requestId`. Worker output is written to:
 
 - `response.jsonl`: start, inquiry, inquiry answer, tool start/status/end, final
   answer, and error records
-- `response.md`: only the latest assistant response text. It is cleared for a
-  new prompt, replaced as partial text arrives, and replaced again with the
-  final answer. Responses are not appended.
+- `response.md`: only the latest assistant response text. It is cleared when a
+  new request starts, replaced as partial text arrives, and replaced again with
+  the final answer. Responses are not appended.
 - `inquiry`: read-only while waiting on an `ask_user` question; write the answer
   to `input`
 - `done`: final usage and completion record

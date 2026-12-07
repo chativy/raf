@@ -125,7 +125,7 @@ test("bridge runs agent orchestration when the tool helper is unavailable", asyn
   }
 });
 
-test("bridge recovers a queued prompt that was already committed", { timeout: 15_000 }, async () => {
+test("bridge recovers a queued input that was already committed", { timeout: 15_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), "raf-queued-"));
   const stateRoot = join(root, "state");
   const mountRoot = join(root, "mount");
@@ -155,13 +155,13 @@ test("bridge recovers a queued prompt that was already committed", { timeout: 15
     }),
   );
   const event = {
-    id: "prompt-1",
-    kind: "prompt",
+    id: "input-1",
+    kind: "input",
     agentId,
     creatorUid: 501,
     principalUid: 45000,
     principalGid: 45000,
-    text: "Recover this prompt",
+    text: "Recover this input",
     createdAt: new Date().toISOString(),
   };
   const journal = `${JSON.stringify(event)}\n`;

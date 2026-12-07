@@ -14,7 +14,7 @@ import (
 	"github.com/chativy/raf/internal/status"
 )
 
-func TestCommitPromptValidatesReferencesAndQueuesAgent(t *testing.T) {
+func TestPromptPreparationWaitsForFirstInput(t *testing.T) {
 	root := t.TempDir()
 	agentDir := filepath.Join(root, "agents", "agent-1")
 	lower := filepath.Join(root, "lower")
@@ -54,8 +54,22 @@ func TestCommitPromptValidatesReferencesAndQueuesAgent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if record.Status != status.Queued {
+	if record.Status != status.Setup || record.Reason != "prompt prepared" {
 		t.Fatalf("got %+v", record)
+	}
+	if count := countJournalEvents(t, root); count != 0 {
+		t.Fatalf("prompt wrote %d events", count)
+	}
+
+	if err := control.commitInput("agent-1", agentDir, "start @./spec.md", 501); err != nil {
+		t.Fatal(err)
+	}
+	record, err = status.Read(agentDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.Status != status.Queued || record.Reason != "input committed" {
+		t.Fatalf("input status = %+v", record)
 	}
 
 	file, err := os.Open(filepath.Join(root, ".raf", "events.jsonl"))
@@ -67,7 +81,7 @@ func TestCommitPromptValidatesReferencesAndQueuesAgent(t *testing.T) {
 	if err := json.NewDecoder(bufio.NewReader(file)).Decode(&decoded); err != nil {
 		t.Fatal(err)
 	}
-	if decoded.Kind != event.Prompt || decoded.Text != "read @./spec.md" {
+	if decoded.Kind != event.Input || decoded.Text != "start @./spec.md" {
 		t.Fatalf("got %+v", decoded)
 	}
 	if decoded.CreatorUID != 501 || decoded.PrincipalUID == 0 || decoded.PrincipalUID != decoded.PrincipalGID {
@@ -112,7 +126,7 @@ func TestCommitPromptRejectsMissingReference(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if record.Status != status.Failed {
+	if record.Status != status.Setup {
 		t.Fatalf("got %+v", record)
 	}
 }

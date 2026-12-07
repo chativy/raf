@@ -82,14 +82,15 @@ bridge is mounted, and missed minutes are not replayed after restart.
 
 Statuses are `setup`, `queued`, `running`, `waiting`, `done`, `failed`, and
 `canceled`. `done`, `failed`, and `canceled` are terminal. Sending to `input`
-can reactivate a `done` agent. Canceled or failed agents require a new prompt.
+can reactivate a `done` agent. Canceled or failed agents require a new agent.
 
 ## Control files
 
-- `prompt` is the initial request. Write it once and close the file. A template
-  prompt is materialized into the agent when the template bootstrap completes.
-- `input` is append-only. Each complete line is one follow-up message. Prefer it
-  over modifying other runtime files.
+- `prompt` is agent-level preparation text. Write it and close the file; it does
+  not start a request. A template prompt is materialized when bootstrap
+  completes.
+- `input` is append-only and visible from `setup`. The first complete line
+  starts the first request; later lines are follow-up messages.
 - `crontab` contains standard five-field cron entries. Commands run in `work/`
   as the agent identity and log start/end records to `cron.jsonl`. A template
   lower `crontab` is used when present; edits copy up to `upper/crontab`.
@@ -114,8 +115,8 @@ Create a direct subagent from `work/` with:
 mkdir -p ../agents/<child-id>
 ```
 
-Prepare the child before writing its prompt. A user or parent can create direct
-children, but agents cannot access parents or siblings.
+Prepare the child before writing its prompt and first `input`. A user or parent
+can create direct children, but agents cannot access parents or siblings.
 
 ## Background processes
 

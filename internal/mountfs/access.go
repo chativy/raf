@@ -160,7 +160,7 @@ func (c *controller) inputVisible(agentDir string) bool {
 		return false
 	}
 	switch record.Status {
-	case status.Queued, status.Running, status.Waiting, status.Done:
+	case status.Setup, status.Queued, status.Running, status.Waiting, status.Done:
 		return true
 	default:
 		return false

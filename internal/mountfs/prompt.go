@@ -1,4 +1,4 @@
-// The prompt node persists text and commits a run only after close.
+// The prompt node persists preparation text without starting a model run.
 package mountfs
 
 import (

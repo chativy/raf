@@ -177,8 +177,8 @@ test("follow-up input normalizes text and preserves JSON", async () => {
 
   assert.equal(
     await agent.submit({
-      id: "prompt-1",
-      kind: "prompt",
+      id: "input-1",
+      kind: "input",
       agentId,
       creatorUid: 501,
       principalUid: 45000,
@@ -233,6 +233,7 @@ test("user and mount system prompts are composed after the RAF instructions", as
   await mkdir(join(mountRoot, "skills", "mount-helper"), { recursive: true });
   await writeFile(userPromptPath, "User-level instruction.\n");
   await writeFile(mountSystemPromptPath(stateRoot), "Mount-level instruction.\n");
+  await writeFile(join(agentDir, "prompt"), "Agent-level instruction.\n");
   await writeFile(
     join(mountRoot, "skills", "mount-helper", "SKILL.md"),
     "---\nname: mount-helper\ndescription: Mount-specific workflow.\n---\n",
@@ -265,8 +266,8 @@ test("user and mount system prompts are composed after the RAF instructions", as
 
   assert.equal(
     await agent.submit({
-      id: "system-prompt",
-      kind: "prompt",
+      id: "system-input",
+      kind: "input",
       agentId,
       creatorUid: 501,
       principalUid: 45000,
@@ -281,11 +282,13 @@ test("user and mount system prompts are composed after the RAF instructions", as
   const builtIn = systemPrompt.indexOf(`filesystem agent ${agentId}`);
   const user = systemPrompt.indexOf("User-level instruction.");
   const mount = systemPrompt.indexOf("Mount-level instruction.");
+  const agentInstruction = systemPrompt.indexOf("Agent-level instruction.");
   const skill = systemPrompt.indexOf("[mount] mount-helper");
   assert(builtIn >= 0);
   assert(user > builtIn);
   assert(mount > user);
-  assert(skill > mount);
+  assert(agentInstruction > mount);
+  assert(skill > agentInstruction);
 });
 
 test("an inquiry answer wakes the parked Durable tool", async () => {

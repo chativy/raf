@@ -58,48 +58,30 @@ func (c *controller) commitPrompt(agentPath, agentDir, text string, callerUID ui
 		return fmt.Errorf("identity %d cannot write agent %q", callerUID, agentPath)
 	}
 	if strings.TrimSpace(text) == "" {
-		return c.writeStatus(agentPath, agentDir, status.Setup, "prompt is empty")
+		current, err := status.Read(agentDir)
+		if err != nil {
+			return err
+		}
+		if current.Status == status.Setup {
+			return c.writeStatus(agentPath, agentDir, status.Setup, "prompt is empty")
+		}
+		return nil
 	}
 	_, prepared, err := c.loadWorkspace(agentDir)
 	if err != nil {
-		return c.failPrompt(agentPath, agentDir, err)
-	}
-	references, err := agent.ParseReferences(text)
-	if err != nil {
-		return c.failPrompt(agentPath, agentDir, err)
-	}
-	for _, reference := range references {
-		info, err := prepared.Layers.Stat(reference.Path)
-		if err != nil {
-			return c.failPrompt(agentPath, agentDir, fmt.Errorf("attachment %q: %w", reference.Path, err))
-		}
-		if !info.Mode().IsRegular() {
-			return c.failPrompt(agentPath, agentDir, fmt.Errorf("attachment %q is not a regular file", reference.Path))
-		}
-	}
-	if err := resetReservedFiles(agentDir); err != nil {
-		return c.failPrompt(agentPath, agentDir, err)
-	}
-	if err := c.resetInputStream(agentPath); err != nil {
-		return c.failPrompt(agentPath, agentDir, fmt.Errorf("reset input stream: %w", err))
-	}
-	if err := c.writeStatus(agentPath, agentDir, status.Queued, "prompt committed"); err != nil {
 		return err
 	}
-	if err := c.identities.Activate(agentPath, callerUID); err != nil {
-		return c.failPrompt(agentPath, agentDir, err)
+	if err := validateReferences(text, prepared.Layers); err != nil {
+		return err
 	}
-	if err := c.identities.Adopt(agentPath, agentDir); err != nil {
-		return c.failPrompt(agentPath, agentDir, err)
+	current, err := status.Read(agentDir)
+	if err != nil {
+		return err
 	}
-	record, exists := c.identities.Record(agentPath)
-	if !exists {
-		return c.failPrompt(agentPath, agentDir, fmt.Errorf("identity for agent %q is missing", agentPath))
+	if current.Status != status.Setup {
+		return nil
 	}
-	if err := c.appendEvent(event.Prompt, agentPath, text, record.CreatorUID, record.UID, record.GID); err != nil {
-		return c.failPrompt(agentPath, agentDir, err)
-	}
-	return nil
+	return c.writeStatus(agentPath, agentDir, status.Setup, "prompt prepared")
 }
 
 func (c *controller) commitTemplate(agentPath, agentDir, text string, callerUID uint32) error {
@@ -159,9 +141,6 @@ func (c *controller) commitInput(agentPath, agentDir, text string, callerUID uin
 	if err != nil {
 		return err
 	}
-	if agentStatus.Status == status.Setup {
-		return fmt.Errorf("agent %q is not active", agentPath)
-	}
 	if agentStatus.Status == status.Failed || agentStatus.Status == status.Canceled {
 		return fmt.Errorf("agent %q is not accepting input", agentPath)
 	}
@@ -178,6 +157,27 @@ func (c *controller) commitInput(agentPath, agentDir, text string, callerUID uin
 			record.UID,
 			record.GID,
 		)
+	}
+	if agentStatus.Status == status.Setup {
+		_, prepared, err := c.loadWorkspace(agentDir)
+		if err != nil {
+			return err
+		}
+		if err := validateReferences(text, prepared.Layers); err != nil {
+			return err
+		}
+		if err := resetReservedFiles(agentDir); err != nil {
+			return err
+		}
+		if err := c.writeStatus(agentPath, agentDir, status.Queued, "input committed"); err != nil {
+			return err
+		}
+		if err := c.identities.Activate(agentPath, callerUID); err != nil {
+			return err
+		}
+		if err := c.identities.Adopt(agentPath, agentDir); err != nil {
+			return err
+		}
 	}
 	return c.appendEvent(event.Input, agentPath, text, record.CreatorUID, record.UID, record.GID)
 }
@@ -572,12 +572,21 @@ func (c *controller) discoverAgents(parentPath, directory string) error {
 	return nil
 }
 
-func (c *controller) failPrompt(agentPath, agentDir string, cause error) error {
-	reason := cause.Error()
-	if err := c.writeStatus(agentPath, agentDir, status.Failed, reason); err != nil {
-		return fmt.Errorf("%v; update status: %w", cause, err)
+func validateReferences(text string, layers overlay.Layers) error {
+	references, err := agent.ParseReferences(text)
+	if err != nil {
+		return err
 	}
-	return cause
+	for _, reference := range references {
+		info, err := layers.Stat(reference.Path)
+		if err != nil {
+			return fmt.Errorf("attachment %q: %w", reference.Path, err)
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("attachment %q is not a regular file", reference.Path)
+		}
+	}
+	return nil
 }
 
 func (c *controller) writeStatus(agentPath, agentDir string, value status.Status, reason string) error {
