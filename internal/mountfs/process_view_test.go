@@ -58,9 +58,13 @@ func TestProcessViewExposesCommandAndStdout(t *testing.T) {
 	jobEntry = lookupChild(t, fileSystem, ctx, jobEntry.NodeId, "job-123")
 	procEntry := lookupChild(t, fileSystem, ctx, jobEntry.NodeId, "proc")
 	processEntry := lookupChild(t, fileSystem, ctx, procEntry.NodeId, "4321")
+	pidEntry := lookupChild(t, fileSystem, ctx, processEntry.NodeId, "pid")
 	cmdEntry := lookupChild(t, fileSystem, ctx, processEntry.NodeId, "cmd")
 	stdoutEntry := lookupChild(t, fileSystem, ctx, processEntry.NodeId, "stdout")
 
+	if value := readNodeFile(t, fileSystem, ctx, pidEntry.NodeId); value != "4321\n" {
+		t.Fatalf("pid = %q", value)
+	}
 	if value := readNodeFile(t, fileSystem, ctx, cmdEntry.NodeId); value != "python worker.py --watch" {
 		t.Fatalf("cmd = %q", value)
 	}

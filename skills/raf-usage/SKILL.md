@@ -134,8 +134,10 @@ Use `raf ps` and `raf kill` rather than manually killing arbitrary PIDs.
 The same records are available read-only under:
 
 ```text
+<agent>/jobs/<processId>/proc/<pid>/pid
 <agent>/jobs/<processId>/proc/<pid>/cmd
 <agent>/jobs/<processId>/proc/<pid>/stdout
 ```
 
-`cmd` is the recorded command; `stdout` is its retained output.
+`pid` contains the process ID, `cmd` is the recorded command, and `stdout` is
+its retained output.

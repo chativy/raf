@@ -806,12 +806,14 @@ commands do not generate background-process exit notifications.
 Each agent also exposes its process registry through a read-only virtual view:
 
 ```text
+<agent>/jobs/<processId>/proc/<pid>/pid
 <agent>/jobs/<processId>/proc/<pid>/cmd
 <agent>/jobs/<processId>/proc/<pid>/stdout
 ```
 
-`cmd` contains the recorded launch command and `stdout` contains the retained
-output stored with the process record. Historical exited jobs remain visible.
+`pid` contains the numeric process ID, `cmd` contains the recorded launch
+command, and `stdout` contains the retained output stored with the process
+record. Historical exited jobs remain visible.
 
 Supported provider names are currently `openai` and `anthropic`. The Anthropic
 provider also accepts an Anthropic-compatible gateway:

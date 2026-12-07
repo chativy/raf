@@ -52,6 +52,7 @@ type procDirNode struct {
 type processNode struct {
 	fs.Inode
 	record  processRecord
+	pid     int
 	control *controller
 }
 
@@ -59,6 +60,7 @@ type processFileNode struct {
 	fs.Inode
 	name    string
 	record  processRecord
+	pid     int
 	control *controller
 }
 
@@ -207,7 +209,7 @@ func (n *procDirNode) Lookup(ctx context.Context, name string, out *fuse.EntryOu
 	}
 	out.Attr.Mode = fuse.S_IFDIR | 0o555
 	applyOwner(&out.Attr, n.control.owner(n.record.AgentID))
-	return n.NewInode(ctx, &processNode{record: n.record, control: n.control},
+	return n.NewInode(ctx, &processNode{record: n.record, pid: pid, control: n.control},
 		fs.StableAttr{Mode: fuse.S_IFDIR}), 0
 }
 
@@ -235,6 +237,7 @@ func (n *processNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno)
 		return nil, accessDenied()
 	}
 	return fs.NewListDirStream([]fuse.DirEntry{
+		{Name: "pid", Mode: fuse.S_IFREG | 0o444},
 		{Name: "cmd", Mode: fuse.S_IFREG | 0o444},
 		{Name: "stdout", Mode: fuse.S_IFREG | 0o444},
 	}), 0
@@ -244,16 +247,17 @@ func (n *processNode) Lookup(ctx context.Context, name string, out *fuse.EntryOu
 	if !n.control.authorized(ctx, n.record.AgentID, false) {
 		return nil, accessDenied()
 	}
-	if name != "cmd" && name != "stdout" {
+	if name != "pid" && name != "cmd" && name != "stdout" {
 		return nil, syscall.ENOENT
 	}
-	data := processFileData(name, n.record)
+	data := processFileData(name, n.record, n.pid)
 	out.Attr.Mode = fuse.S_IFREG | 0o444
 	out.Attr.Size = uint64(len(data))
 	applyOwner(&out.Attr, n.control.owner(n.record.AgentID))
 	return n.NewInode(ctx, &processFileNode{
 		name:    name,
 		record:  n.record,
+		pid:     n.pid,
 		control: n.control,
 	}, fs.StableAttr{Mode: fuse.S_IFREG}), 0
 }
@@ -272,7 +276,7 @@ func (n *processFileNode) Getattr(ctx context.Context, _ fs.FileHandle, out *fus
 	if !n.control.authorized(ctx, n.record.AgentID, false) {
 		return accessDenied()
 	}
-	data := processFileData(n.name, n.record)
+	data := processFileData(n.name, n.record, n.pid)
 	out.Attr.Mode = fuse.S_IFREG | 0o444
 	out.Attr.Size = uint64(len(data))
 	applyOwner(&out.Attr, n.control.owner(n.record.AgentID))
@@ -286,12 +290,14 @@ func (n *processFileNode) Open(ctx context.Context, flags uint32) (fs.FileHandle
 	if !n.control.authorized(ctx, n.record.AgentID, false) {
 		return nil, 0, accessDenied()
 	}
-	return &staticFileHandle{data: processFileData(n.name, n.record)},
+	return &staticFileHandle{data: processFileData(n.name, n.record, n.pid)},
 		fuse.FOPEN_DIRECT_IO, 0
 }
 
-func processFileData(name string, record processRecord) []byte {
+func processFileData(name string, record processRecord, pid int) []byte {
 	switch name {
+	case "pid":
+		return []byte(fmt.Sprintf("%d\n", pid))
 	case "cmd":
 		return []byte(record.Command)
 	case "stdout":
