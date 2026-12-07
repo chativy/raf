@@ -15,6 +15,8 @@ export type InquiryValue = {
   readonly createdAt: string;
 };
 
+const replacementQueues = new Map<string, Promise<void>>();
+
 export class StateFiles {
   readonly #agentDir: string;
   readonly #inquiryPath: string;
@@ -174,16 +176,39 @@ async function readStatus(path: string): Promise<AgentStatus | undefined> {
 }
 
 async function replaceFile(path: string, value: string): Promise<void> {
+  const previous = replacementQueues.get(path) ?? Promise.resolve();
+  const replacement = previous.catch(() => {}).then(() => replaceFileOnce(path, value));
+  let tracked: Promise<void>;
+  tracked = replacement.finally(() => {
+    if (replacementQueues.get(path) === tracked) replacementQueues.delete(path);
+  });
+  replacementQueues.set(path, tracked);
+  return replacement;
+}
+
+async function replaceFileOnce(path: string, value: string): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
   const temporary = `${path}.${process.pid}.${randomUUID()}.tmp`;
+  let renamed = false;
   try {
     await writeFile(temporary, value, { mode: 0o600 });
-    await rename(temporary, path);
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      try {
+        await rename(temporary, path);
+        renamed = true;
+        return;
+      } catch (error) {
+        if (!isBusy(error) || attempt === 4) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 10 * (attempt + 1)));
+      }
+    }
   } finally {
-    await unlink(temporary).catch((error: unknown) => {
-      if (!isMissing(error)) throw error;
-    });
+    if (!renamed) await unlink(temporary).catch(() => {});
   }
+}
+
+function isBusy(error: unknown): boolean {
+  return error instanceof Error && "code" in error && error.code === "EBUSY";
 }
 
 function inquiryText(value: InquiryValue): string {
