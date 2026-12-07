@@ -799,6 +799,10 @@ and last retained output. `raf kill <agent> <processId>` marks a job stopped so 
 restart after remount. Unmount terminates recorded jobs; the next mount restarts
 jobs whose desired state is still `running`.
 
+Only detached, non-zombie processes that survive the toolcall are registered.
+The completed tool shell and its short-lived helpers are ignored, so ordinary
+commands do not generate background-process exit notifications.
+
 Supported provider names are currently `openai` and `anthropic`. The Anthropic
 provider also accepts an Anthropic-compatible gateway:
 

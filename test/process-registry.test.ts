@@ -27,7 +27,10 @@ test("background process exit notifies the agent with output", async () => {
     mountRoot,
     processControlPath: "",
     toolRunnerPath: "",
-    scanProcesses: async () => alive ? [{ pid: 1001, command: "python worker.py" }] : [],
+    settleMs: 0,
+    scanProcesses: async () => alive
+      ? [{ pid: 1001, parentPid: 1, state: "S", command: "python worker.py" }]
+      : [],
   });
   await registry.registerBash(identity, "python worker.py &", agentDir, "started\n");
   alive = false;
@@ -127,10 +130,38 @@ test("restore restarts desired-running jobs after mount", async () => {
     restartBash: async (_identity, command) => {
       restarted = command;
     },
-    scanProcesses: async () => [{ pid: 1004, command: "python worker.py" }],
+    settleMs: 0,
+    scanProcesses: async () => [
+      { pid: 1004, parentPid: 1, state: "S", command: "python worker.py" },
+    ],
   });
   await registry.load();
   await registry.restore(new Map([[identity.path, identity]]));
   assert.equal(restarted, "python worker.py");
   assert.deepEqual(registry.list(identity.path)[0]?.pids, [1004]);
+});
+
+test("registration ignores toolcall processes and zombies", async () => {
+  const root = await mkdtemp(join(tmpdir(), "raf-process-filter-"));
+  const stateRoot = join(root, "state");
+  const mountRoot = join(root, "mount");
+  const agentDir = join(mountRoot, "agents", identity.path);
+  await mkdir(join(stateRoot, ".raf"), { recursive: true });
+  await mkdir(agentDir, { recursive: true });
+  const registry = new ProcessRegistry({
+    stateRoot,
+    mountRoot,
+    processControlPath: "",
+    toolRunnerPath: "",
+    settleMs: 0,
+    scanProcesses: async () => [
+      { pid: 1005, parentPid: 900, state: "S", command: "bash toolcall.sh" },
+      { pid: 1006, parentPid: 1, state: "Z", command: "bash exited.sh" },
+      { pid: 1007, parentPid: 1, state: "S", command: "python worker.py" },
+    ],
+  });
+
+  await registry.registerBash(identity, "python worker.py &", agentDir, "started\n");
+
+  assert.deepEqual(registry.list(identity.path)[0]?.pids, [1007]);
 });

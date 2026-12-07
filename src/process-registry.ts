@@ -23,6 +23,13 @@ type ProcessRecord = {
 
 type ProcessState = { records: ProcessRecord[] };
 
+type ScannedProcess = {
+  readonly pid: number;
+  readonly parentPid: number;
+  readonly state: string;
+  readonly command: string;
+};
+
 export type ProcessRegistryOptions = {
   readonly stateRoot: string;
   readonly mountRoot: string;
@@ -30,7 +37,8 @@ export type ProcessRegistryOptions = {
   readonly nodePath?: string;
   readonly processControlPath: string;
   readonly toolRunnerPath: string;
-  readonly scanProcesses?: (identity: AgentIdentity) => Promise<Array<{ pid: number; command: string }>>;
+  readonly settleMs?: number;
+  readonly scanProcesses?: (identity: AgentIdentity) => Promise<readonly ScannedProcess[]>;
   readonly controlProcesses?: (identity: AgentIdentity, request: unknown) => Promise<void>;
   readonly restartBash?: (identity: AgentIdentity, command: string, cwd: string) => Promise<void>;
 };
@@ -64,10 +72,12 @@ export class ProcessRegistry {
     cwd: string,
     output: string,
   ): Promise<void> {
+    await new Promise((resolve) => setTimeout(resolve, this.#options.settleMs ?? 100));
     const known = new Set(
       this.#records.filter((record) => record.status === "running").flatMap((record) => record.pids),
     );
     const processes = (await this.#scan(identity))
+      .filter(isBackgroundCandidate)
       .filter((value) => !known.has(value.pid));
     if (processes.length === 0) return;
     this.#records.push({
@@ -123,7 +133,10 @@ export class ProcessRegistry {
             .filter((candidate) => candidate !== record && candidate.status === "running")
             .flatMap((candidate) => candidate.pids),
         );
-        record.pids = (await this.#scan(identity)).filter((value) => !known.has(value.pid)).map((value) => value.pid);
+        record.pids = (await this.#scan(identity))
+          .filter(isBackgroundCandidate)
+          .filter((value) => !known.has(value.pid))
+          .map((value) => value.pid);
       } catch (error) {
         record.status = "failed";
         record.lastOutput = error instanceof Error ? error.message : String(error);
@@ -217,15 +230,21 @@ export class ProcessRegistry {
     );
   }
 
-  async #scan(identity: AgentIdentity): Promise<Array<{ pid: number; command: string }>> {
+  async #scan(identity: AgentIdentity): Promise<readonly ScannedProcess[]> {
     if (this.#options.scanProcesses !== undefined) return this.#options.scanProcesses(identity);
-    const output = await promisify(execFile)("ps", ["-axo", "uid=,pid=,command="]);
+    const output = await promisify(execFile)("ps", ["-axo", "uid=,ppid=,pid=,stat=,command="]);
     return output.stdout.trim().split("\n").flatMap((line) => {
-      const match = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
+      const match = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(line);
       if (match === null || Number(match[1]) !== identity.uid) return [];
-      const pid = Number(match[2]);
+      const parentPid = Number(match[2]);
+      const pid = Number(match[3]);
       if (!Number.isSafeInteger(pid) || pid <= 0) return [];
-      return [{ pid, command: match[3] ?? "" }];
+      return [{
+        pid,
+        parentPid,
+        state: match[4] ?? "",
+        command: match[5] ?? "",
+      }];
     });
   }
 
@@ -243,4 +262,8 @@ export class ProcessRegistry {
 
 function isMissing(error: unknown): boolean {
   return error instanceof Error && "code" in error && error.code === "ENOENT";
+}
+
+function isBackgroundCandidate(process: ScannedProcess): boolean {
+  return process.parentPid === 1 && !process.state.toUpperCase().includes("Z");
 }
