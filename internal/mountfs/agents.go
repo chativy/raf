@@ -40,7 +40,8 @@ func isReservedAgentName(name string) bool {
 	case agent.ConfigFileName, agent.TemplateFileName, agent.PromptFileName, agent.InputFileName, agent.CancelFileName, agent.InquiryFileName,
 		agent.CronFileName, agent.StatusFileName, agent.DoneFileName, agent.ResponseFileName,
 		agent.FinalResponseFileName, agent.CronLogFileName,
-		agent.SubagentsDirName, agent.EmptyLowerDirName, agent.UpperDirName, agent.InquiriesDirName:
+		agent.SubagentsDirName, agent.JobsDirName, agent.EmptyLowerDirName,
+		agent.UpperDirName, agent.InquiriesDirName:
 		return true
 	default:
 		return false
@@ -544,6 +545,16 @@ func (n *agentNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut)
 			agentDir:  n.agentDir,
 			control:   n.control,
 		}, attr), 0
+	case agent.JobsDirName:
+		if !authorized {
+			return nil, accessDenied()
+		}
+		out.Attr.Mode = fuse.S_IFDIR | 0o555
+		applyOwner(&out.Attr, n.control.owner(n.agentPath))
+		return n.NewInode(ctx, &jobsNode{
+			agentPath: n.agentPath,
+			control:   n.control,
+		}, fs.StableAttr{Mode: fuse.S_IFDIR}), 0
 	case agent.ConfigFileName:
 		if !authorized {
 			return nil, accessDenied()
@@ -709,6 +720,7 @@ func (n *agentNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
 		agent.CronFileName,
 		agent.CronLogFileName,
 		agent.SubagentsDirName,
+		agent.JobsDirName,
 		agent.EmptyLowerDirName,
 		agent.UpperDirName,
 		agent.InquiriesDirName,
@@ -771,6 +783,7 @@ func (n *agentNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
 			resultByName[name] = fuse.DirEntry{Name: name, Mode: posixMode(mode)}
 		}
 	}
+	resultByName[agent.JobsDirName] = fuse.DirEntry{Name: agent.JobsDirName, Mode: fuse.S_IFDIR | 0o555}
 	if layersReady {
 		info, err := layers.Stat(agent.ConfigFileName)
 		if err == nil {

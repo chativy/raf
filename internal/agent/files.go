@@ -23,6 +23,7 @@ const (
 	InquiriesDirName      = "inquiries"
 	SkillsDirName         = "skills"
 	AgentsDirName         = "agents"
+	JobsDirName           = "jobs"
 	EmptyLowerDirName     = ".lower"
 	UpperDirName          = "upper"
 	SubagentsDirName      = AgentsDirName

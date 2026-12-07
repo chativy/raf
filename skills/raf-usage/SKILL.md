@@ -130,3 +130,12 @@ recorded jobs; remount restarts jobs whose desired state is still `running`.
 `raf kill` marks a job stopped so it will not be restarted on remount.
 
 Use `raf ps` and `raf kill` rather than manually killing arbitrary PIDs.
+
+The same records are available read-only under:
+
+```text
+<agent>/jobs/<processId>/proc/<pid>/cmd
+<agent>/jobs/<processId>/proc/<pid>/stdout
+```
+
+`cmd` is the recorded command; `stdout` is its retained output.

@@ -73,6 +73,7 @@ func TestAgentReaddirReturnsUniqueNames(t *testing.T) {
 		agent.PromptFileName,
 		agent.InputFileName,
 		agent.CronFileName,
+		agent.JobsDirName,
 		"input.txt",
 	} {
 		if _, exists := seen[name]; !exists {
