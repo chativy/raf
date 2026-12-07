@@ -43,24 +43,10 @@ type jobNode struct {
 	control *controller
 }
 
-type procDirNode struct {
-	fs.Inode
-	record  processRecord
-	control *controller
-}
-
-type processNode struct {
-	fs.Inode
-	record  processRecord
-	pid     int
-	control *controller
-}
-
 type processFileNode struct {
 	fs.Inode
 	name    string
 	record  processRecord
-	pid     int
 	control *controller
 }
 
@@ -139,7 +125,9 @@ func (n *jobNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
 		return nil, accessDenied()
 	}
 	return fs.NewListDirStream([]fuse.DirEntry{
-		{Name: "proc", Mode: fuse.S_IFDIR | 0o555},
+		{Name: "pid", Mode: fuse.S_IFREG | 0o444},
+		{Name: "cmd", Mode: fuse.S_IFREG | 0o444},
+		{Name: "stdout", Mode: fuse.S_IFREG | 0o444},
 	}), 0
 }
 
@@ -147,117 +135,16 @@ func (n *jobNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (
 	if !n.control.authorized(ctx, n.record.AgentID, false) {
 		return nil, accessDenied()
 	}
-	if name != "proc" {
-		return nil, syscall.ENOENT
-	}
-	out.Attr.Mode = fuse.S_IFDIR | 0o555
-	applyOwner(&out.Attr, n.control.owner(n.record.AgentID))
-	return n.NewInode(ctx, &procDirNode{record: n.record, control: n.control},
-		fs.StableAttr{Mode: fuse.S_IFDIR}), 0
-}
-
-func (n *procDirNode) Access(ctx context.Context, mask uint32) syscall.Errno {
-	if mask&accessWrite != 0 {
-		return syscall.EROFS
-	}
-	if n.control.authorized(ctx, n.record.AgentID, false) {
-		return 0
-	}
-	return accessDenied()
-}
-
-func (n *procDirNode) Getattr(ctx context.Context, _ fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
-	if !n.control.authorized(ctx, n.record.AgentID, false) {
-		return accessDenied()
-	}
-	out.Attr.Mode = fuse.S_IFDIR | 0o555
-	applyOwner(&out.Attr, n.control.owner(n.record.AgentID))
-	return 0
-}
-
-func (n *procDirNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
-	if !n.control.authorized(ctx, n.record.AgentID, false) {
-		return nil, accessDenied()
-	}
-	entries := make([]fuse.DirEntry, 0, len(n.record.Pids))
-	for _, pid := range n.record.Pids {
-		entries = append(entries, fuse.DirEntry{
-			Name: strconv.Itoa(pid),
-			Mode: fuse.S_IFDIR | 0o555,
-		})
-	}
-	return fs.NewListDirStream(entries), 0
-}
-
-func (n *procDirNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
-	if !n.control.authorized(ctx, n.record.AgentID, false) {
-		return nil, accessDenied()
-	}
-	pid, err := strconv.Atoi(name)
-	if err != nil || pid <= 0 {
-		return nil, syscall.ENOENT
-	}
-	found := false
-	for _, value := range n.record.Pids {
-		if value == pid {
-			found = true
-			break
-		}
-	}
-	if !found {
-		return nil, syscall.ENOENT
-	}
-	out.Attr.Mode = fuse.S_IFDIR | 0o555
-	applyOwner(&out.Attr, n.control.owner(n.record.AgentID))
-	return n.NewInode(ctx, &processNode{record: n.record, pid: pid, control: n.control},
-		fs.StableAttr{Mode: fuse.S_IFDIR}), 0
-}
-
-func (n *processNode) Access(ctx context.Context, mask uint32) syscall.Errno {
-	if mask&accessWrite != 0 {
-		return syscall.EROFS
-	}
-	if n.control.authorized(ctx, n.record.AgentID, false) {
-		return 0
-	}
-	return accessDenied()
-}
-
-func (n *processNode) Getattr(ctx context.Context, _ fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
-	if !n.control.authorized(ctx, n.record.AgentID, false) {
-		return accessDenied()
-	}
-	out.Attr.Mode = fuse.S_IFDIR | 0o555
-	applyOwner(&out.Attr, n.control.owner(n.record.AgentID))
-	return 0
-}
-
-func (n *processNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
-	if !n.control.authorized(ctx, n.record.AgentID, false) {
-		return nil, accessDenied()
-	}
-	return fs.NewListDirStream([]fuse.DirEntry{
-		{Name: "pid", Mode: fuse.S_IFREG | 0o444},
-		{Name: "cmd", Mode: fuse.S_IFREG | 0o444},
-		{Name: "stdout", Mode: fuse.S_IFREG | 0o444},
-	}), 0
-}
-
-func (n *processNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
-	if !n.control.authorized(ctx, n.record.AgentID, false) {
-		return nil, accessDenied()
-	}
 	if name != "pid" && name != "cmd" && name != "stdout" {
 		return nil, syscall.ENOENT
 	}
-	data := processFileData(name, n.record, n.pid)
+	data := processFileData(name, n.record)
 	out.Attr.Mode = fuse.S_IFREG | 0o444
 	out.Attr.Size = uint64(len(data))
 	applyOwner(&out.Attr, n.control.owner(n.record.AgentID))
 	return n.NewInode(ctx, &processFileNode{
 		name:    name,
 		record:  n.record,
-		pid:     n.pid,
 		control: n.control,
 	}, fs.StableAttr{Mode: fuse.S_IFREG}), 0
 }
@@ -276,7 +163,7 @@ func (n *processFileNode) Getattr(ctx context.Context, _ fs.FileHandle, out *fus
 	if !n.control.authorized(ctx, n.record.AgentID, false) {
 		return accessDenied()
 	}
-	data := processFileData(n.name, n.record, n.pid)
+	data := processFileData(n.name, n.record)
 	out.Attr.Mode = fuse.S_IFREG | 0o444
 	out.Attr.Size = uint64(len(data))
 	applyOwner(&out.Attr, n.control.owner(n.record.AgentID))
@@ -290,14 +177,19 @@ func (n *processFileNode) Open(ctx context.Context, flags uint32) (fs.FileHandle
 	if !n.control.authorized(ctx, n.record.AgentID, false) {
 		return nil, 0, accessDenied()
 	}
-	return &staticFileHandle{data: processFileData(n.name, n.record, n.pid)},
+	return &staticFileHandle{data: processFileData(n.name, n.record)},
 		fuse.FOPEN_DIRECT_IO, 0
 }
 
-func processFileData(name string, record processRecord, pid int) []byte {
+func processFileData(name string, record processRecord) []byte {
 	switch name {
 	case "pid":
-		return []byte(fmt.Sprintf("%d\n", pid))
+		data := make([]byte, 0, len(record.Pids)*7)
+		for _, pid := range record.Pids {
+			data = strconv.AppendInt(data, int64(pid), 10)
+			data = append(data, '\n')
+		}
+		return data
 	case "cmd":
 		return []byte(record.Command)
 	case "stdout":
@@ -314,7 +206,7 @@ func (c *controller) processRecords(agentPath string) ([]processRecord, error) {
 	}
 	records := make([]processRecord, 0)
 	for _, record := range state.Records {
-		if record.AgentID == agentPath {
+		if record.AgentID == agentPath && record.Status == "running" {
 			records = append(records, record)
 		}
 	}

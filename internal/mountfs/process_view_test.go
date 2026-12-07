@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 
 	"github.com/chativy/raf/internal/identity"
@@ -11,7 +12,7 @@ import (
 	"github.com/hanwen/go-fuse/v3/fuse"
 )
 
-func TestProcessViewExposesCommandAndStdout(t *testing.T) {
+func TestProcessViewExposesRunningJobFiles(t *testing.T) {
 	root := t.TempDir()
 	agentsRoot := filepath.Join(root, "agents")
 	agentDir := filepath.Join(agentsRoot, "agent-1")
@@ -22,18 +23,42 @@ func TestProcessViewExposesCommandAndStdout(t *testing.T) {
 		t.Fatal(err)
 	}
 	processes := `{
-  "records": [{
-    "id": "job-123",
-    "agentId": "agent-1",
-    "command": "python worker.py --watch",
-    "cwd": "/work",
-    "desired": "running",
-    "status": "running",
-    "pids": [4321],
-    "startedAt": "2026-12-08T00:00:00Z",
-    "notified": false,
-    "lastOutput": "started\nready\n"
-  }]
+  "records": [
+    {
+      "id": "job-123",
+      "agentId": "agent-1",
+      "command": "python worker.py --watch",
+      "cwd": "/work",
+      "desired": "running",
+      "status": "running",
+      "pids": [4321, 4322],
+      "startedAt": "2026-12-08T00:00:00Z",
+      "notified": false,
+      "lastOutput": "started\nready\n"
+    },
+    {
+      "id": "job-exited",
+      "agentId": "agent-1",
+      "command": "true",
+      "cwd": "/work",
+      "desired": "stopped",
+      "status": "exited",
+      "pids": [9999],
+      "startedAt": "2026-12-08T00:00:00Z",
+      "lastOutput": "done\n"
+    },
+    {
+      "id": "job-failed",
+      "agentId": "agent-1",
+      "command": "false",
+      "cwd": "/work",
+      "desired": "stopped",
+      "status": "failed",
+      "pids": [9998],
+      "startedAt": "2026-12-08T00:00:00Z",
+      "lastOutput": "failed\n"
+    }
+  ]
 }`
 	if err := os.WriteFile(filepath.Join(root, ".raf", "processes.json"), []byte(processes), 0o600); err != nil {
 		t.Fatal(err)
@@ -55,14 +80,42 @@ func TestProcessViewExposesCommandAndStdout(t *testing.T) {
 
 	agentEntry := lookupPath(t, fileSystem, ctx, "agents", "agent-1")
 	jobEntry := lookupChild(t, fileSystem, ctx, agentEntry.NodeId, "jobs")
+	stream, errno := (&jobsNode{agentPath: "agent-1", control: control}).Readdir(ctx)
+	if errno != 0 {
+		t.Fatal(errno)
+	}
+	names := make(map[string]struct{})
+	for stream.HasNext() {
+		entry, errno := stream.Next()
+		if errno != 0 {
+			t.Fatal(errno)
+		}
+		names[entry.Name] = struct{}{}
+	}
+	if _, exists := names["job-123"]; !exists {
+		t.Fatalf("running job missing from %v", names)
+	}
+	for _, name := range []string{"job-exited", "job-failed"} {
+		if _, exists := names[name]; exists {
+			t.Fatalf("non-running job %q is visible in %v", name, names)
+		}
+		var entry fuse.EntryOut
+		if errno := fileSystem.Lookup(ctx, &fuse.InHeader{NodeId: jobEntry.NodeId}, name, &entry); errno != syscall.ENOENT {
+			t.Fatalf("lookup %s errno = %v, want ENOENT", name, errno)
+		}
+	}
 	jobEntry = lookupChild(t, fileSystem, ctx, jobEntry.NodeId, "job-123")
-	procEntry := lookupChild(t, fileSystem, ctx, jobEntry.NodeId, "proc")
-	processEntry := lookupChild(t, fileSystem, ctx, procEntry.NodeId, "4321")
-	pidEntry := lookupChild(t, fileSystem, ctx, processEntry.NodeId, "pid")
-	cmdEntry := lookupChild(t, fileSystem, ctx, processEntry.NodeId, "cmd")
-	stdoutEntry := lookupChild(t, fileSystem, ctx, processEntry.NodeId, "stdout")
+	for _, name := range []string{"proc", "4321"} {
+		var entry fuse.EntryOut
+		if errno := fileSystem.Lookup(ctx, &fuse.InHeader{NodeId: jobEntry.NodeId}, name, &entry); errno != syscall.ENOENT {
+			t.Fatalf("lookup obsolete path %s errno = %v, want ENOENT", name, errno)
+		}
+	}
+	pidEntry := lookupChild(t, fileSystem, ctx, jobEntry.NodeId, "pid")
+	cmdEntry := lookupChild(t, fileSystem, ctx, jobEntry.NodeId, "cmd")
+	stdoutEntry := lookupChild(t, fileSystem, ctx, jobEntry.NodeId, "stdout")
 
-	if value := readNodeFile(t, fileSystem, ctx, pidEntry.NodeId); value != "4321\n" {
+	if value := readNodeFile(t, fileSystem, ctx, pidEntry.NodeId); value != "4321\n4322\n" {
 		t.Fatalf("pid = %q", value)
 	}
 	if value := readNodeFile(t, fileSystem, ctx, cmdEntry.NodeId); value != "python worker.py --watch" {

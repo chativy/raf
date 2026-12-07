@@ -134,10 +134,11 @@ Use `raf ps` and `raf kill` rather than manually killing arbitrary PIDs.
 The same records are available read-only under:
 
 ```text
-<agent>/jobs/<processId>/proc/<pid>/pid
-<agent>/jobs/<processId>/proc/<pid>/cmd
-<agent>/jobs/<processId>/proc/<pid>/stdout
+<agent>/jobs/<processId>/pid
+<agent>/jobs/<processId>/cmd
+<agent>/jobs/<processId>/stdout
 ```
 
-`pid` contains the process ID, `cmd` is the recorded command, and `stdout` is
-its retained output.
+Only running jobs are listed. `pid` contains all process IDs for the job, one
+per line. `cmd` is the recorded command, and `stdout` is its retained output.
+Use `raf ps --all` to inspect exited and failed jobs.
