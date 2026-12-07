@@ -1,5 +1,6 @@
 // Agent output files are replaced atomically or appended one complete record at a time.
-import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { appendFile, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { AgentConfig, AgentIdentity } from "./protocol.ts";
 import { runStateCommand } from "./state-commands.ts";
@@ -174,9 +175,15 @@ async function readStatus(path: string): Promise<AgentStatus | undefined> {
 
 async function replaceFile(path: string, value: string): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
-  const temporary = `${path}.${process.pid}.tmp`;
-  await writeFile(temporary, value, { mode: 0o600 });
-  await rename(temporary, path);
+  const temporary = `${path}.${process.pid}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temporary, value, { mode: 0o600 });
+    await rename(temporary, path);
+  } finally {
+    await unlink(temporary).catch((error: unknown) => {
+      if (!isMissing(error)) throw error;
+    });
+  }
 }
 
 function inquiryText(value: InquiryValue): string {
