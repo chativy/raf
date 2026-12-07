@@ -43,13 +43,17 @@ type Config struct {
 	MaxTurns      int                 `json:"maxTurns"`
 }
 
-func ParseConfig(data []byte) (Config, error) {
-	config := Config{
+func DefaultConfig() Config {
+	return Config{
 		Version: 1,
 		Mode:    ModeOneShot,
 		Tools:   []string{"shell", "read", "image", "write"},
 		Skills:  SkillsAll,
 	}
+}
+
+func ParseConfig(data []byte) (Config, error) {
+	config := DefaultConfig()
 
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()

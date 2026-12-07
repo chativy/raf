@@ -387,6 +387,11 @@ restart.
 Each agent can have a control file at `<agent>/config.json`. It is optional; an
 absent file uses the defaults below. Unknown fields are rejected. Edits made
 with a direct write or atomic rename are picked up on the next agent view access.
+When neither `upper/config.json` nor a selected template provides the file, the
+agent view exposes a virtual regular file containing the default configuration.
+Reading it does not create a backing file; opening it for writing materializes
+`upper/config.json` first. Environment-derived model credentials are not written
+into this generated view.
 
 ```json
 {

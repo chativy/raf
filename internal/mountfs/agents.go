@@ -553,19 +553,30 @@ func (n *agentNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut)
 			return nil, fs.ToErrno(err)
 		}
 		info, err := layers.Stat(name)
+		if err == nil {
+			setEntry(out, info)
+			applyOwner(&out.Attr, n.control.owner(n.agentPath))
+			return n.NewInode(ctx, &configNode{
+				agentPath: n.agentPath,
+				agentDir:  n.agentDir,
+				control:   n.control,
+			}, stableAttr(info)), 0
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return nil, fs.ToErrno(err)
+		}
+		data, err := defaultConfigData()
 		if err != nil {
 			return nil, fs.ToErrno(err)
 		}
-		setEntry(out, info)
+		out.Attr.Mode = fuse.S_IFREG | 0o600
+		out.Attr.Size = uint64(len(data))
 		applyOwner(&out.Attr, n.control.owner(n.agentPath))
-		child := &overlayNode{
-			relative:    name,
-			overlayRoot: &n.Inode,
-			agentDir:    n.agentDir,
-			agentPath:   n.agentPath,
-			control:     n.control,
-		}
-		return n.NewInode(ctx, child, stableAttr(info)), 0
+		return n.NewInode(ctx, &configNode{
+			agentDir:  n.agentDir,
+			agentPath: n.agentPath,
+			control:   n.control,
+		}, fs.StableAttr{Mode: fuse.S_IFREG}), 0
 	case agent.TemplateFileName:
 		if !authorized {
 			return nil, accessDenied()
@@ -766,6 +777,11 @@ func (n *agentNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
 			resultByName[agent.ConfigFileName] = fuse.DirEntry{
 				Name: agent.ConfigFileName,
 				Mode: posixMode(info.Mode()),
+			}
+		} else if errors.Is(err, os.ErrNotExist) {
+			resultByName[agent.ConfigFileName] = fuse.DirEntry{
+				Name: agent.ConfigFileName,
+				Mode: fuse.S_IFREG | 0o600,
 			}
 		} else if !os.IsNotExist(err) {
 			return nil, fs.ToErrno(err)

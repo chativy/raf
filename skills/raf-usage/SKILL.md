@@ -95,6 +95,8 @@ can reactivate a `done` agent. Canceled or failed agents require a new prompt.
   lower `crontab` is used when present; edits copy up to `upper/crontab`.
   Otherwise a comments-only syntax and example file is shown.
 - `config.json` controls the model, tools, skills, limits, and state commands.
+  If no upper or template config exists, it shows the validated defaults; the
+  first write materializes `upper/config.json`.
 - `status.json`, `response.jsonl`, `response.md`, and `done` are runtime output.
   Read them; do not edit them by hand.
 - `inquiry` exists only while waiting for an `ask_user` answer. Respond by

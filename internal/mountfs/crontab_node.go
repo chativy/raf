@@ -67,7 +67,7 @@ func (n *crontabNode) Open(ctx context.Context, flags uint32) (fs.FileHandle, ui
 			if !errors.Is(legacyErr, os.ErrNotExist) {
 				return nil, 0, fs.ToErrno(legacyErr)
 			}
-			return &defaultCrontabHandle{data: []byte(agent.DefaultCrontab)}, fuse.FOPEN_DIRECT_IO, 0
+			return &staticFileHandle{data: []byte(agent.DefaultCrontab)}, fuse.FOPEN_DIRECT_IO, 0
 		}
 		if err := n.materialize(layers, flags&uint32(os.O_TRUNC) == 0); err != nil {
 			return nil, 0, fs.ToErrno(err)
@@ -163,27 +163,6 @@ func (n *crontabNode) materialize(layers overlay.Layers, includeFallback bool) e
 		n.agentPath,
 		filepath.Join(layers.Upper, agent.CronFileName),
 	)
-}
-
-type defaultCrontabHandle struct {
-	data []byte
-}
-
-func (h *defaultCrontabHandle) Read(
-	_ context.Context,
-	destination []byte,
-	offset int64,
-) (fuse.ReadResult, syscall.Errno) {
-	if offset < 0 {
-		return nil, syscall.EINVAL
-	}
-	start := min(int(offset), len(h.data))
-	end := min(start+len(destination), len(h.data))
-	return fuse.ReadResultData(h.data[start:end]), 0
-}
-
-func (h *defaultCrontabHandle) Release(context.Context) syscall.Errno {
-	return 0
 }
 
 func crontabInfo(layers overlay.Layers, agentDir string) (os.FileInfo, error) {
