@@ -45,6 +45,8 @@ choose an agent interactively.
 
 In chat, Enter submits. Shift+Enter or Ctrl+J inserts a newline, and multiline
 terminal paste stays in the input buffer until submitted with Enter.
+With a Korean IME, terminal-level mappings may be required so Shift+Enter and
+Ctrl+C/D/G reach the TUI instead of being consumed during composition.
 
 ## Mount instructions and skills
 

@@ -265,6 +265,15 @@ paste remains one message and is submitted only when Enter is pressed. The TUI
 enables bracketed paste and modified-key reporting; terminals that cannot
 distinguish Shift+Enter can use Ctrl+J.
 
+Ghostty users with a Korean IME can map the physical keys before IME handling:
+
+```ini
+keybind = shift+enter=text:\n
+keybind = ctrl+c=text:\x03
+keybind = ctrl+d=text:\x04
+keybind = ctrl+g=text:\x07
+```
+
 Using the system unmount command is also safe:
 
 ```bash
