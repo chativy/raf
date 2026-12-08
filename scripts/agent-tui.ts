@@ -406,7 +406,7 @@ class TerminalInput {
   }
 
   async readLine(prompt: string): Promise<PromptResult> {
-    this.#output.write("\x1b[>1u\x1b[?2004h\x1b[>4;2m");
+    this.#output.write("\x1b[?2004h\x1b[>4;2m");
     this.#output.write(prompt);
     this.#input.setRawMode(true);
     this.#input.resume();
@@ -430,7 +430,7 @@ class TerminalInput {
         this.#input.off("data", onData);
         this.#input.setRawMode(false);
         this.#input.pause();
-        this.#output.write("\x1b[>4;0m\x1b[?2004l\x1b[<u");
+        this.#output.write("\x1b[>4;0m\x1b[?2004l");
         if (!value.endsWith("\n")) this.#output.write("\n");
         resolvePrompt(result);
       };
@@ -438,6 +438,11 @@ class TerminalInput {
         for (const event of decoder.push(data)) {
           if (finished) break;
           if (event.type === "submit") {
+            if (hasLineContinuation(value)) {
+              value = `${value.slice(0, -1)}\n`;
+              render();
+              continue;
+            }
             finish({ type: "line", text: value });
             return;
           }
@@ -468,6 +473,14 @@ class TerminalInput {
       this.#input.on("data", onData);
     });
   }
+}
+
+export function hasLineContinuation(value: string): boolean {
+  let backslashes = 0;
+  for (let index = value.length - 1; index >= 0 && value[index] === "\\"; index -= 1) {
+    backslashes += 1;
+  }
+  return backslashes % 2 === 1;
 }
 
 function lastLineLength(value: string): number {

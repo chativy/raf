@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { chatInputRecord, readChatHistory } from "../scripts/agent-tui.ts";
+import { chatInputRecord, hasLineContinuation, readChatHistory } from "../scripts/agent-tui.ts";
 import { parseInputValue } from "../src/input-value.ts";
 
 test("multiline chat input is encoded as one physical JSONL record", () => {
@@ -11,6 +11,12 @@ test("multiline chat input is encoded as one physical JSONL record", () => {
   assert.equal(record, '{"text":"first\\nsecond"}');
   assert.deepEqual(parseInputValue(record), { text: "first\nsecond" });
   assert.equal(chatInputRecord("single line"), "single line");
+});
+
+test("a trailing odd backslash continues the current line", () => {
+  assert.equal(hasLineContinuation("continue\\"), true);
+  assert.equal(hasLineContinuation("literal\\\\"), false);
+  assert.equal(hasLineContinuation("plain"), false);
 });
 
 test("readChatHistory restores multiline input text", async () => {

@@ -43,10 +43,9 @@ raf tui
 Run `raf tui` from an agent directory to connect directly, or elsewhere to
 choose an agent interactively.
 
-In chat, Enter submits. Shift+Enter or Ctrl+J inserts a newline, and multiline
-terminal paste stays in the input buffer until submitted with Enter.
-With a Korean IME, terminal-level mappings may be required so Shift+Enter and
-Ctrl+C/D/G reach the TUI instead of being consumed during composition.
+In chat, Enter submits. Ctrl+J inserts a newline, or end a line with `\` before
+pressing Enter. Shift+Enter also works when the terminal reports it distinctly.
+Multiline terminal paste stays in the input buffer until submitted with Enter.
 
 ## Mount instructions and skills
 
