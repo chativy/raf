@@ -2,7 +2,7 @@ class Raf < Formula
   desc "Reactive Agent Filesystem for Pi Durable"
   homepage "https://github.com/chativy/raf"
   url "https://github.com/chativy/raf/releases/download/v0.1.0/chativy-raf-0.1.0.tgz"
-  sha256 "4128d09ccea99111fd99dd8c45e4c9c1d98f8dd798a156c456cc5acb037a72c3"
+  sha256 "9bbdc44fe079a0e78363c44ae31a9631a47de5712e078c603de873010a85c805"
   license "MIT"
 
   depends_on :macos
