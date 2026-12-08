@@ -3,7 +3,28 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { readChatHistory } from "../scripts/agent-tui.ts";
+import { chatInputRecord, readChatHistory } from "../scripts/agent-tui.ts";
+import { parseInputValue } from "../src/input-value.ts";
+
+test("multiline chat input is encoded as one physical JSONL record", () => {
+  const record = chatInputRecord("first\nsecond");
+  assert.equal(record, '{"text":"first\\nsecond"}');
+  assert.deepEqual(parseInputValue(record), { text: "first\nsecond" });
+  assert.equal(chatInputRecord("single line"), "single line");
+});
+
+test("readChatHistory restores multiline input text", async () => {
+  const root = await mkdtemp(join(tmpdir(), "raf-agent-chat-"));
+  const agent = join(root, "agent");
+  await mkdir(agent);
+  await writeFile(
+    join(agent, "response.jsonl"),
+    `${JSON.stringify({ type: "start", text: chatInputRecord("first\nsecond") })}\n`,
+  );
+  assert.deepEqual(await readChatHistory(agent), [
+    { role: "you", text: "first\nsecond" },
+  ]);
+});
 
 test("readChatHistory renders user, agent, tool, and error records", async () => {
   const root = await mkdtemp(join(tmpdir(), "raf-agent-chat-"));

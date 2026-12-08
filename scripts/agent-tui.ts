@@ -4,6 +4,7 @@ import { appendFile, open, readdir, readFile, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import { macFuseMountpoints } from "./raf-mounts.ts";
+import { TerminalInputDecoder } from "./terminal-input.ts";
 
 export type ChatLine = {
   readonly role: "you" | "agent" | "tool" | "error";
@@ -20,6 +21,10 @@ type AgentChoice = {
   readonly label: string;
   readonly status: string;
 };
+
+export function chatInputRecord(text: string): string {
+  return text.includes("\n") ? JSON.stringify({ text }) : text;
+}
 
 export async function readChatHistory(agentDir: string): Promise<ChatLine[]> {
   const responsePath = join(agentDir, "response.jsonl");
@@ -114,7 +119,7 @@ async function submitMessage(agentDir: string, text: string): Promise<void> {
   if (status === "failed" || status === "canceled") {
     throw new Error(`agent is ${status}; write a new prompt to retry`);
   }
-  await appendFile(join(agentDir, "input"), `${text}\n`);
+  await appendChatInput(agentDir, text);
 }
 
 async function waitForTurn(
@@ -145,7 +150,7 @@ async function waitForTurn(
         const answer = await terminal.readLine(`\nagent asks: ${inquiry}\nanswer> `);
         if (answer.type === "agents" || (answer.type === "line" && answer.text.trim() === "/agents")) return "switch";
         if (answer.type === "exit" || answer.text.trim() === "/exit") return "terminal";
-        await appendFile(join(agentDir, "input"), `${answer.text}\n`);
+        await appendChatInput(agentDir, answer.text);
       }
     }
     if (status === "done" && observedActivity) {
@@ -174,8 +179,9 @@ function printLine(line: ChatLine): void {
 
 function chatLines(value: unknown): ChatLine[] {
   if (!isRecord(value) || typeof value.type !== "string") return [];
-  if (value.type === "start" && typeof value.text === "string" && value.text.trim() !== "") {
-    return [{ role: "you", text: value.text.trim() }];
+  if (value.type === "start" && typeof value.text === "string") {
+    const text = startInputText(value.text);
+    if (text !== "") return [{ role: "you", text }];
   }
   if (value.type === "answer" && typeof value.text === "string" && value.text.trim() !== "") {
     return [{ role: "agent", text: value.text.trim() }];
@@ -205,6 +211,18 @@ function chatLines(value: unknown): ChatLine[] {
     return [{ role: "error", text }];
   }
   return [];
+}
+
+function startInputText(value: string): string {
+  const parsed = parseJson(value);
+  if (
+    isRecord(parsed) &&
+    typeof parsed.text === "string" &&
+    Object.keys(parsed).length === 1
+  ) {
+    return parsed.text.trim();
+  }
+  return value.trim();
 }
 
 function toolInvocation(name: string, argumentsValue: unknown): string {
@@ -379,52 +397,85 @@ async function chooseAgent(choices: readonly AgentChoice[]): Promise<AgentChoice
 }
 
 class TerminalInput {
+  readonly #input: NodeJS.ReadStream;
+  readonly #output: NodeJS.WriteStream;
+
+  constructor(input: NodeJS.ReadStream = process.stdin, output: NodeJS.WriteStream = process.stdout) {
+    this.#input = input;
+    this.#output = output;
+  }
+
   async readLine(prompt: string): Promise<PromptResult> {
-    process.stdout.write(prompt);
-    process.stdin.setRawMode(true);
-    process.stdin.resume();
-    process.stdin.setEncoding("utf8");
+    this.#output.write("\x1b[?2004h\x1b[>4;2m");
+    this.#output.write(prompt);
+    this.#input.setRawMode(true);
+    this.#input.resume();
+    this.#input.setEncoding("utf8");
+    const decoder = new TerminalInputDecoder();
+    const promptColumn = lastLineLength(prompt);
     let value = "";
+    let renderedLines = 0;
+    let finished = false;
     return new Promise((resolvePrompt) => {
+      const render = () => {
+        if (renderedLines > 0) this.#output.write(`\x1b[${renderedLines}A`);
+        this.#output.write("\r");
+        if (promptColumn > 0) this.#output.write(`\x1b[${promptColumn}C`);
+        this.#output.write(`\x1b[J${value}`);
+        renderedLines = value.split("\n").length - 1;
+      };
       const finish = (result: PromptResult) => {
-        process.stdin.off("data", onData);
-        process.stdin.setRawMode(false);
-        process.stdin.pause();
-        if (result.type === "line") process.stdout.write("\n");
+        if (finished) return;
+        finished = true;
+        this.#input.off("data", onData);
+        this.#input.setRawMode(false);
+        this.#input.pause();
+        this.#output.write("\x1b[>4;0m\x1b[?2004l");
+        if (!value.endsWith("\n")) this.#output.write("\n");
         resolvePrompt(result);
       };
       const onData = (data: string) => {
-        if (data === "\x07") {
-          process.stdout.write("\n");
-          finish({ type: "agents" });
-          return;
-        }
-        if (data === "\x03" || data === "\x04") {
-          process.stdout.write("\n");
-          finish({ type: "exit" });
-          return;
-        }
-        for (const character of data.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "")) {
-          if (character === "\r" || character === "\n") {
+        for (const event of decoder.push(data)) {
+          if (finished) break;
+          if (event.type === "submit") {
             finish({ type: "line", text: value });
             return;
           }
-          if (character === "\x7f" || character === "\b") {
+          if (event.type === "newline") {
+            value += "\n";
+            render();
+            continue;
+          }
+          if (event.type === "backspace") {
             const characters = Array.from(value);
             characters.pop();
             value = characters.join("");
-            process.stdout.write("\b \b");
+            render();
             continue;
           }
-          if (character >= " ") {
-            value += character;
-            process.stdout.write(character);
+          if (event.type === "text") {
+            value += event.text;
+            render();
+            continue;
           }
+          if (event.type === "agents") {
+            finish({ type: "agents" });
+            return;
+          }
+          if (event.type === "exit") finish({ type: "exit" });
         }
       };
-      process.stdin.on("data", onData);
+      this.#input.on("data", onData);
     });
   }
+}
+
+function lastLineLength(value: string): number {
+  return Array.from(value.slice(value.lastIndexOf("\n") + 1)).length;
+}
+
+async function appendChatInput(agentDir: string, text: string): Promise<void> {
+  await appendFile(join(agentDir, "input"), `${chatInputRecord(text)}\n`);
 }
 
 async function readInquiry(agentDir: string): Promise<string | undefined> {

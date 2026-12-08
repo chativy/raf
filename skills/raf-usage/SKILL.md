@@ -42,6 +42,9 @@ raf tui
 Run `raf tui` from an agent directory to connect directly, or elsewhere to
 choose an agent interactively.
 
+In chat, Enter submits. Shift+Enter or Ctrl+J inserts a newline, and multiline
+terminal paste stays in the input buffer until submitted with Enter.
+
 ## Mount instructions and skills
 
 `system.md` applies instructions to every agent in that mount. The mount

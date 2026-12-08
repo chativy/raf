@@ -259,6 +259,11 @@ Responses, questions, tool commands and results, and errors are read from
 `response.jsonl`. Use `/history`, `/status`, `/agents`, or `/exit` while chatting.
 `raf tui --print` prints existing history and exits.
 
+Enter submits the message. Shift+Enter or Ctrl+J inserts a newline. A multiline
+paste remains one message and is submitted only when Enter is pressed. The TUI
+enables bracketed paste and modified-key reporting; terminals that cannot
+distinguish Shift+Enter can use Ctrl+J.
+
 Using the system unmount command is also safe:
 
 ```bash
