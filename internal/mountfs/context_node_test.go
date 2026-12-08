@@ -43,19 +43,22 @@ func TestContextNodeReadsBridgeProviderMessages(t *testing.T) {
 	defer listener.Close()
 
 	expected := "[\n  {\"role\":\"system\",\"content\":\"instructions\"},\n  {\"role\":\"toolResult\",\"toolName\":\"bash\",\"content\":[{\"type\":\"text\",\"text\":\"ok\"}]}\n]\n"
-	request := make(chan map[string]string, 1)
+	request := make(chan map[string]string, 2)
 	go func() {
-		connection, err := listener.Accept()
-		if err != nil {
-			return
+		for range 2 {
+			connection, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			var value map[string]string
+			if err := json.NewDecoder(connection).Decode(&value); err != nil {
+				connection.Close()
+				return
+			}
+			request <- value
+			json.NewEncoder(connection).Encode(map[string]string{"context": expected})
+			connection.Close()
 		}
-		defer connection.Close()
-		var value map[string]string
-		if err := json.NewDecoder(connection).Decode(&value); err != nil {
-			return
-		}
-		request <- value
-		json.NewEncoder(connection).Encode(map[string]string{"context": expected})
 	}()
 
 	node := &contextNode{
@@ -65,6 +68,13 @@ func TestContextNodeReadsBridgeProviderMessages(t *testing.T) {
 			adminUID:   501,
 			agentsRoot: agentsRoot,
 		},
+	}
+	var attributes fuse.AttrOut
+	if errno := node.Getattr(context.Background(), nil, &attributes); errno != 0 {
+		t.Fatal(errno)
+	}
+	if attributes.Attr.Size != uint64(len(expected)) {
+		t.Fatalf("context size = %d, want %d", attributes.Attr.Size, len(expected))
 	}
 	handle, flags, errno := node.Open(context.Background(), uint32(os.O_RDONLY))
 	if errno != 0 {
@@ -90,9 +100,11 @@ func TestContextNodeReadsBridgeProviderMessages(t *testing.T) {
 	if string(data) != expected {
 		t.Fatalf("context = %q, want %q", data, expected)
 	}
-	value := <-request
-	if value["action"] != "context" || value["agentId"] != "agent-1" {
-		t.Fatalf("bridge request = %v", value)
+	for range 2 {
+		value := <-request
+		if value["action"] != "context" || value["agentId"] != "agent-1" {
+			t.Fatalf("bridge request = %v", value)
+		}
 	}
 }
 

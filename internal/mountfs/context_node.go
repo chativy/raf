@@ -35,8 +35,12 @@ func (n *contextNode) Getattr(ctx context.Context, _ fs.FileHandle, out *fuse.At
 	if !n.control.authorized(ctx, n.agentPath, false) {
 		return accessDenied()
 	}
+	data, err := n.control.readContext(n.agentPath)
+	if err != nil {
+		return fs.ToErrno(err)
+	}
 	out.Attr.Mode = fuse.S_IFREG | 0o444
-	out.Attr.Size = 0
+	out.Attr.Size = uint64(len(data))
 	applyOwner(&out.Attr, n.control.owner(n.agentPath))
 	return 0
 }
