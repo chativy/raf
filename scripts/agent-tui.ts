@@ -406,7 +406,7 @@ class TerminalInput {
   }
 
   async readLine(prompt: string): Promise<PromptResult> {
-    this.#output.write("\x1b[?2004h\x1b[>4;2m");
+    this.#output.write("\x1b[>1u\x1b[?2004h\x1b[>4;2m");
     this.#output.write(prompt);
     this.#input.setRawMode(true);
     this.#input.resume();
@@ -430,7 +430,7 @@ class TerminalInput {
         this.#input.off("data", onData);
         this.#input.setRawMode(false);
         this.#input.pause();
-        this.#output.write("\x1b[>4;0m\x1b[?2004l");
+        this.#output.write("\x1b[>4;0m\x1b[?2004l\x1b[<u");
         if (!value.endsWith("\n")) this.#output.write("\n");
         resolvePrompt(result);
       };

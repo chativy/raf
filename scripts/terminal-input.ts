@@ -14,6 +14,8 @@ const KEY_SEQUENCES: ReadonlyArray<{
   readonly event: TerminalInputEvent;
 }> = [
   { sequence: "\x1b[13;2u", event: { type: "newline" } },
+  { sequence: "\x1b[13;2:1u", event: { type: "newline" } },
+  { sequence: "\x1b[13;2:2u", event: { type: "newline" } },
   { sequence: "\x1b[27;2;13~", event: { type: "newline" } },
   { sequence: "\x1b[13;2~", event: { type: "newline" } },
   { sequence: "\x1b\r", event: { type: "newline" } },

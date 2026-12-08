@@ -5,6 +5,8 @@ import { TerminalInputDecoder } from "../scripts/terminal-input.ts";
 test("shift-enter inserts a newline and enter submits", () => {
   const decoder = new TerminalInputDecoder();
   assert.deepEqual(decoder.push("\x1b[13;2u"), [{ type: "newline" }]);
+  assert.deepEqual(decoder.push("\x1b[13;2:1u"), [{ type: "newline" }]);
+  assert.deepEqual(decoder.push("\x1b[13;2:2u"), [{ type: "newline" }]);
   assert.deepEqual(decoder.push("\n"), [{ type: "newline" }]);
   assert.deepEqual(decoder.push("\r"), [{ type: "submit" }]);
 });
