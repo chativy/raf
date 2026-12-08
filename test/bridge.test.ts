@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { access, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createInterface } from "node:readline";
 import test from "node:test";
 import { Bridge } from "../src/bridge.ts";
 
@@ -50,6 +52,22 @@ test("bridge routes a journal prompt to an agent runtime", { timeout: 15_000 }, 
   try {
     await waitFor(join(mountedAgent, "done"));
     await waitForContent(join(mountedAgent, "response.md"), "Bridge answer.");
+    const messages = await readBridgeContext(stateRoot, agentId);
+    assert(messages.some((message) => message.role === "system"));
+    assert(
+      messages.some(
+        (message) =>
+          message.role === "user" &&
+          JSON.stringify(message.content).includes("Run the bridge test"),
+      ),
+    );
+    assert(
+      messages.some(
+        (message) =>
+          message.role === "assistant" &&
+          JSON.stringify(message.content).includes("Bridge answer."),
+      ),
+    );
   } finally {
     await bridge.stop();
     await running;
@@ -276,4 +294,31 @@ async function waitForContent(path: string, expected: string): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   throw new Error(`Timed out waiting for ${expected} in ${path}`);
+}
+
+async function readBridgeContext(
+  stateRoot: string,
+  agentId: string,
+): Promise<readonly Record<string, unknown>[]> {
+  const socket = connect(join(stateRoot, ".raf", "bridge.sock"));
+  const lines = createInterface({ input: socket });
+  return new Promise((resolveResponse, reject) => {
+    socket.once("error", reject);
+    socket.once("connect", () => {
+      socket.write(`${JSON.stringify({ action: "context", agentId })}\n`);
+    });
+    lines.once("line", (line) => {
+      socket.end();
+      const response = JSON.parse(line) as { readonly context?: unknown; readonly error?: unknown };
+      if (typeof response.error === "string") {
+        reject(new Error(response.error));
+        return;
+      }
+      if (typeof response.context !== "string") {
+        reject(new Error("bridge context response is missing context"));
+        return;
+      }
+      resolveResponse(JSON.parse(response.context) as readonly Record<string, unknown>[]);
+    });
+  });
 }

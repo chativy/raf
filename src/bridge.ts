@@ -289,6 +289,10 @@ export class Bridge {
     if (request.action === "ps") {
       return { processes: this.#processes?.list() ?? [] };
     }
+    if (request.action === "context" && typeof request.agentId === "string") {
+      const runtime = await this.#agentFor(request.agentId);
+      return { context: await runtime.agent.contextJson() };
+    }
     if (
       request.action === "kill" &&
       typeof request.agentId === "string" &&

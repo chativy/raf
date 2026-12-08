@@ -20,6 +20,7 @@ mount/
 │   ├── status.json
 │   ├── response.jsonl
 │   ├── response.md
+│   ├── context.json
 │   ├── work/
 │   └── agents/<child>/
 └── by-status/<status>/<agent>/
@@ -103,6 +104,9 @@ can reactivate a `done` agent. Canceled or failed agents require a new agent.
   first write materializes `upper/config.json`.
 - `status.json`, `response.jsonl`, `response.md`, and `done` are runtime output.
   Read them; do not edit them by hand.
+- `context.json` is the exact committed provider `messages` array for the next
+  model request. It is read-only and queried from the bridge when opened. Use
+  it to distinguish durable session history from the current provider input.
 - `inquiry` exists only while waiting for an `ask_user` answer. Respond by
   appending to `input`.
 - `cancel` exists while active. Writing and closing it requests cancellation.

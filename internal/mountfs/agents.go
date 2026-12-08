@@ -37,7 +37,7 @@ type subagentsNode struct {
 
 func isReservedAgentName(name string) bool {
 	switch name {
-	case agent.ConfigFileName, agent.TemplateFileName, agent.PromptFileName, agent.InputFileName, agent.CancelFileName, agent.InquiryFileName,
+	case agent.ConfigFileName, agent.TemplateFileName, agent.PromptFileName, agent.InputFileName, agent.CancelFileName, agent.ContextFileName, agent.InquiryFileName,
 		agent.CronFileName, agent.StatusFileName, agent.DoneFileName, agent.ResponseFileName,
 		agent.FinalResponseFileName, agent.CronLogFileName,
 		agent.SubagentsDirName, agent.JobsDirName, agent.EmptyLowerDirName,
@@ -488,6 +488,17 @@ func (n *agentNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut)
 			applyOwner(&out.Attr, n.control.owner(n.agentPath))
 		}
 		return child, errno
+	case agent.ContextFileName:
+		if !authorized {
+			return nil, accessDenied()
+		}
+		out.Attr.Mode = fuse.S_IFREG | 0o444
+		out.Attr.Size = 0
+		applyOwner(&out.Attr, n.control.owner(n.agentPath))
+		return n.NewInode(ctx, &contextNode{
+			agentPath: n.agentPath,
+			control:   n.control,
+		}, fs.StableAttr{Mode: fuse.S_IFREG}), 0
 	case agent.CronFileName:
 		if !authorized {
 			return nil, accessDenied()
@@ -712,6 +723,7 @@ func (n *agentNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
 		agent.PromptFileName,
 		agent.InputFileName,
 		agent.CancelFileName,
+		agent.ContextFileName,
 		agent.InquiryFileName,
 		agent.StatusFileName,
 		agent.DoneFileName,
@@ -737,6 +749,7 @@ func (n *agentNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
 		agent.TemplateFileName,
 		agent.PromptFileName,
 		agent.InputFileName,
+		agent.ContextFileName,
 		agent.InquiryFileName,
 		agent.StatusFileName,
 		agent.DoneFileName,
@@ -761,6 +774,10 @@ func (n *agentNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
 		if name == agent.InputFileName {
 			mode := uint32(fuse.S_IFREG | 0o600)
 			resultByName[name] = fuse.DirEntry{Name: name, Mode: mode}
+			continue
+		}
+		if name == agent.ContextFileName {
+			resultByName[name] = fuse.DirEntry{Name: name, Mode: fuse.S_IFREG | 0o444}
 			continue
 		}
 		if name == agent.ConfigFileName {
@@ -922,6 +939,8 @@ func (n *agentNode) Create(ctx context.Context, name string, flags uint32, mode 
 		return n.NewInode(ctx, cancel, fs.StableAttr{Mode: fuse.S_IFREG}), handle, fuseFlags, 0
 	case agent.InquiryFileName:
 		return nil, nil, 0, accessDenied()
+	case agent.ContextFileName:
+		return nil, nil, 0, accessDenied()
 	case agent.ConfigFileName:
 		layers, err := n.control.layersFor(n.agentPath, n.agentDir)
 		if err != nil {
@@ -1016,6 +1035,9 @@ func (n *agentNode) Unlink(ctx context.Context, name string) syscall.Errno {
 		return syscall.EBUSY
 	}
 	if isReservedAgentName(name) {
+		if name == agent.ContextFileName {
+			return syscall.EROFS
+		}
 		if name == agent.CronFileName {
 			layers, err := n.control.layersFor(n.agentPath, n.agentDir)
 			if err == nil {

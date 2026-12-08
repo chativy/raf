@@ -72,6 +72,7 @@ func TestAgentReaddirReturnsUniqueNames(t *testing.T) {
 		agent.SubagentsDirName,
 		agent.PromptFileName,
 		agent.InputFileName,
+		agent.ContextFileName,
 		agent.CronFileName,
 		agent.JobsDirName,
 		"input.txt",

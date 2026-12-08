@@ -502,6 +502,11 @@ export class DurableAgent {
     await this.#root.abort(context);
   }
 
+  async contextJson(): Promise<string> {
+    const view = await this.#root.context(context);
+    return `${JSON.stringify(view.messages, null, 2)}\n`;
+  }
+
   async answer(event: JournalEvent): Promise<void> {
     const pending = this.#inquiryState.pending;
     if (

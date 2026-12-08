@@ -12,6 +12,7 @@ const (
 	PromptFileName        = "prompt"
 	InputFileName         = "input"
 	CancelFileName        = "cancel"
+	ContextFileName       = "context.json"
 	ResponseFileName      = "response.jsonl"
 	FinalResponseFileName = "response.md"
 	CronFileName          = "crontab"

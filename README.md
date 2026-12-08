@@ -39,7 +39,7 @@ Implemented:
 - privileged `raf-exec` launcher for agent UIDs
 - single Pi Durable bridge process with in-memory runtimes for all agents
 - temporary agent-UID helper processes for coding tool calls
-- `response.jsonl`, `response.md`, `inquiry`, and `done` integration
+- `response.jsonl`, `response.md`, `context.json`, `inquiry`, and `done` integration
 
 The bridge consumes `<state-root>/.raf/events.jsonl`; the Go daemon owns
 filesystem events and the TypeScript bridge owns Durable sessions and runtimes.
@@ -627,6 +627,11 @@ against the caller UID by the daemon.
   exit code and retained output.
 - `inquiry` is a read-only virtual file. It shows the current `ask_user`
   question only during an inquiry wait. Write answers to `input`, not here.
+- `context.json` is a read-only virtual file containing the exact committed
+  `messages` array that Durable will pass to the next provider request. Each
+  open queries the running bridge, so it includes system instructions, retained
+  user messages, assistant content, tool calls, and tool results without RAF
+  reformatting them.
 - `.template` is an agent-local bootstrap file. Its trimmed, non-empty contents
   select the overlay lower directory and make the template's `config.json` the
   initial logical agent config. If that template has a non-empty `prompt`, it is
@@ -843,6 +848,8 @@ Input-triggered requests are submitted with their event ID as the Durable
   the final answer. Responses are not appended.
 - `inquiry`: read-only while waiting on an `ask_user` question; write the answer
   to `input`
+- `context.json`: exact provider-facing `messages` array from the committed
+  Durable context. It is read-only and is queried from the bridge on each open.
 - `done`: final usage and completion record
 
 Each complete `input` line is one message. Valid JSON is parsed and preserved;
@@ -852,6 +859,13 @@ disappears from the agent view outside the waiting state; inquiry history
 remains in `response.jsonl`.
 Use `response.md` for the current answer and `response.jsonl` when earlier
 answers, tool calls, inquiries, or errors are needed.
+
+Inspect the actual model context with:
+
+```bash
+jq -r '.[] | .role' mount/agents/agent-001/context.json
+jq '.[-3:]' mount/agents/agent-001/context.json
+```
 
 When `/usr/local/libexec/raf-exec` exists, the bridge uses it automatically for
 tool calls. Without the helper, coding tools run directly under the bridge
