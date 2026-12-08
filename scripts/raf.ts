@@ -11,6 +11,7 @@ import { parseArgs } from "node:util";
 import { cleanupMountpoint, prepareMountpoint } from "./mount-lifecycle.ts";
 import { macFuseMountpoints, stateRootForMount } from "./raf-mounts.ts";
 import { runAgentChat } from "./agent-tui.ts";
+import { terminalModeResetSequence } from "./terminal-input.ts";
 import { HELPER_NODE_PATH, helperNodeAvailable, helperNodePath } from "../src/node-runtime.ts";
 import {
   daemonMetadataPath,
@@ -72,6 +73,10 @@ try {
       break;
     case "list":
       await list();
+      break;
+    case "reset-terminal":
+      process.stdout.write(terminalModeResetSequence());
+      process.stdout.write("terminal modes reset\n");
       break;
     case "ps":
       await ps(
@@ -409,6 +414,7 @@ function printHelp(): void {
       "  raf mount [mountpoint]\n" +
       "  raf unmount [mountpoint]\n" +
       "  raf list\n" +
+      "  raf reset-terminal\n" +
       "  raf ps [mountpoint]\n" +
       "  raf kill <agent> <job-id> [mountpoint]\n" +
       "  raf tui [--agent-dir <dir>]\n\n" +

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { TerminalInputDecoder } from "../scripts/terminal-input.ts";
+import { TerminalInputDecoder, terminalModeResetSequence } from "../scripts/terminal-input.ts";
 
 test("shift-enter inserts a newline and enter submits", () => {
   const decoder = new TerminalInputDecoder();
@@ -33,4 +33,11 @@ test("cursor-control sequences are ignored", () => {
   const decoder = new TerminalInputDecoder();
   assert.deepEqual(decoder.push("\x1b[A"), []);
   assert.deepEqual(decoder.push("\x1b[1;5C"), []);
+});
+
+test("terminal reset clears residual keyboard and paste modes", () => {
+  const sequence = terminalModeResetSequence();
+  assert(sequence.includes("\x1b[<u"));
+  assert(sequence.includes("\x1b[>4;0m"));
+  assert(sequence.includes("\x1b[?2004l"));
 });

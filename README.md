@@ -266,6 +266,12 @@ special key, end it with a backslash and press Enter; the backslash is removed
 and a newline is inserted. A multiline paste remains one message and is
 submitted only when Enter is pressed.
 
+If a previous TUI was killed before restoring terminal keyboard modes, run:
+
+```bash
+raf reset-terminal
+```
+
 Using the system unmount command is also safe:
 
 ```bash

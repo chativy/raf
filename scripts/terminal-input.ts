@@ -101,6 +101,10 @@ export class TerminalInputDecoder {
   }
 }
 
+export function terminalModeResetSequence(): string {
+  return `${"\x1b[<u".repeat(8)}\x1b[>4;0m\x1b[?2004l`;
+}
+
 function kittyKeyEvent(code: number, encodedModifiers: number, eventType: number): TerminalInputEvent | undefined {
   if (eventType === 3) return undefined;
   const modifiers = encodedModifiers - 1;

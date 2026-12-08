@@ -46,6 +46,8 @@ choose an agent interactively.
 In chat, Enter submits. Ctrl+J inserts a newline, or end a line with `\` before
 pressing Enter. Shift+Enter also works when the terminal reports it distinctly.
 Multiline terminal paste stays in the input buffer until submitted with Enter.
+If a killed TUI left modified-key or bracketed-paste modes enabled, run
+`raf reset-terminal` from a normal shell in that terminal.
 
 ## Mount instructions and skills
 
