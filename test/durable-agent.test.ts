@@ -7,7 +7,12 @@ import { getSystemMessageText, type SystemMessage } from "@earendil-works/pi-ai"
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { DurableAgent } from "../src/durable-agent.ts";
-import { inquiryDataPath, mountSystemPromptPath, sessionDir } from "../src/paths.ts";
+import {
+  contextSnapshotPath,
+  inquiryDataPath,
+  mountSystemPromptPath,
+  sessionDir,
+} from "../src/paths.ts";
 
 test("a prompt runs through Durable and writes response, done, and status", async () => {
   const root = await mkdtemp(join(tmpdir(), "raf-durable-"));
@@ -188,6 +193,9 @@ test("follow-up input normalizes text and preserves JSON", async () => {
     }),
     "done",
   );
+  const beforeFollowUp = JSON.parse(
+    await readFile(contextSnapshotPath(stateRoot, agentId), "utf8"),
+  ) as readonly unknown[];
   assert.equal(
     await agent.submit({
       id: "input-text",
@@ -201,6 +209,10 @@ test("follow-up input normalizes text and preserves JSON", async () => {
     }),
     "done",
   );
+  const afterFollowUp = JSON.parse(
+    await readFile(contextSnapshotPath(stateRoot, agentId), "utf8"),
+  ) as readonly unknown[];
+  assert(afterFollowUp.length >= beforeFollowUp.length);
   assert.equal(
     await agent.submit({
       id: "input-json",

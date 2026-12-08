@@ -76,6 +76,7 @@ Runtime locations:
 | `.rafstate/<mount-name>/.raf/system.md` | Backing file for the mount-level system prompt. |
 | `.rafstate/<mount-name>/.raf/skills/` | Backing store for mount-level skills. |
 | `.rafstate/<mount-name>/.raf/sessions/` | Pi Durable JSONL session stores. |
+| `.rafstate/<mount-name>/.raf/contexts/` | Provider-context snapshots exposed as `context.json`. |
 | `.rafstate/<mount-name>/.raf/rafd` | Built mount-controller binary for the instance. |
 | `.rafstate/<mount-name>/.raf/daemon.json` | Daemon PID, mount path, start time, and log path. |
 | `.rafstate/<mount-name>/.raf/daemon.log` | Detached mount-controller and bridge log. |
@@ -628,10 +629,11 @@ against the caller UID by the daemon.
 - `inquiry` is a read-only virtual file. It shows the current `ask_user`
   question only during an inquiry wait. Write answers to `input`, not here.
 - `context.json` is a read-only virtual file containing the exact committed
-  `messages` array that Durable will pass to the next provider request. Each
-  open queries the running bridge, so it includes system instructions, retained
-  user messages, assistant content, tool calls, and tool results without RAF
-  reformatting them.
+  `messages` array that Durable will pass to the next provider request. The
+  bridge refreshes an atomic snapshot as context changes; each new open reads
+  the latest snapshot. It includes system instructions, retained user messages,
+  assistant content, tool calls, and tool results without RAF reformatting
+  them. An already-open descriptor remains fixed to the snapshot it opened.
 - `.template` is an agent-local bootstrap file. Its trimmed, non-empty contents
   select the overlay lower directory and make the template's `config.json` the
   initial logical agent config. If that template has a non-empty `prompt`, it is
@@ -849,7 +851,8 @@ Input-triggered requests are submitted with their event ID as the Durable
 - `inquiry`: read-only while waiting on an `ask_user` question; write the answer
   to `input`
 - `context.json`: exact provider-facing `messages` array from the committed
-  Durable context. It is read-only and is queried from the bridge on each open.
+  Durable context. It is read-only and reflects the latest bridge snapshot when
+  reopened.
 - `done`: final usage and completion record
 
 Each complete `input` line is one message. Valid JSON is parsed and preserved;

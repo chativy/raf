@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import test from "node:test";
 import { Bridge } from "../src/bridge.ts";
+import { contextSnapshotPath } from "../src/paths.ts";
 
 test("bridge routes a journal prompt to an agent runtime", { timeout: 15_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), "raf-bridge-"));
@@ -52,6 +53,10 @@ test("bridge routes a journal prompt to an agent runtime", { timeout: 15_000 }, 
   try {
     await waitFor(join(mountedAgent, "done"));
     await waitForContent(join(mountedAgent, "response.md"), "Bridge answer.");
+    const snapshot = JSON.parse(
+      await readFile(contextSnapshotPath(stateRoot, agentId), "utf8"),
+    ) as readonly Record<string, unknown>[];
+    assert(snapshot.some((message) => message.role === "assistant"));
     const messages = await readBridgeContext(stateRoot, agentId);
     assert(messages.some((message) => message.role === "system"));
     assert(

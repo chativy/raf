@@ -492,12 +492,12 @@ func (n *agentNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut)
 		if !authorized {
 			return nil, accessDenied()
 		}
-		data, err := n.control.readContext(n.agentPath)
+		size, err := n.control.contextSize(n.agentPath)
 		if err != nil {
 			return nil, fs.ToErrno(err)
 		}
 		out.Attr.Mode = fuse.S_IFREG | 0o444
-		out.Attr.Size = uint64(len(data))
+		out.Attr.Size = size
 		applyOwner(&out.Attr, n.control.owner(n.agentPath))
 		return n.NewInode(ctx, &contextNode{
 			agentPath: n.agentPath,

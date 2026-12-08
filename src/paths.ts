@@ -22,6 +22,10 @@ export function sessionDir(stateRoot: string, agentId: string): string {
   return join(stateRoot, ".raf", "sessions", storageRelative(agentId));
 }
 
+export function contextSnapshotPath(stateRoot: string, agentId: string): string {
+  return join(stateRoot, ".raf", "contexts", `${storageRelative(agentId)}.json`);
+}
+
 export function mountSystemPromptPath(stateRoot: string): string {
   return join(stateRoot, ".raf", "system.md");
 }

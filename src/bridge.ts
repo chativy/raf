@@ -86,6 +86,9 @@ export class Bridge {
       await this.#processes.load();
       await this.#processes.restore(this.#identities);
       await this.#startControlServer();
+      const warming = this.#warmContexts();
+      this.#operations.add(warming);
+      void warming.finally(() => this.#operations.delete(warming));
       this.#cron = new CronScheduler({
         stateRoot: this.#options.stateRoot,
         mountRoot: this.#options.mountRoot,
@@ -303,6 +306,18 @@ export class Bridge {
       return { killed };
     }
     throw new Error("invalid bridge control request");
+  }
+
+  async #warmContexts(): Promise<void> {
+    await Promise.all(
+      [...this.#identities.values()].map(async (identity) => {
+        try {
+          await this.#agentFor(identity.path);
+        } catch (error) {
+          process.stderr.write(`[bridge] ${identity.path}: context warmup: ${errorText(error)}\n`);
+        }
+      }),
+    );
   }
 
   async #recoverActiveAgents(): Promise<void> {

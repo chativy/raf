@@ -2,8 +2,6 @@ package mountfs
 
 import (
 	"context"
-	"encoding/json"
-	"net"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -13,7 +11,7 @@ import (
 	"github.com/hanwen/go-fuse/v3/fuse"
 )
 
-func TestContextNodeReadsBridgeProviderMessages(t *testing.T) {
+func TestContextNodeReadsProviderSnapshot(t *testing.T) {
 	root, err := os.MkdirTemp("/tmp", "raf-context-")
 	if err != nil {
 		t.Fatal(err)
@@ -26,7 +24,7 @@ func TestContextNodeReadsBridgeProviderMessages(t *testing.T) {
 	if err := os.MkdirAll(agentDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(root, ".raf"), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, ".raf", "contexts"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	identities, err := identity.Open(root, 501)
@@ -36,31 +34,7 @@ func TestContextNodeReadsBridgeProviderMessages(t *testing.T) {
 	if _, err := identities.Ensure("agent-1", 501); err != nil {
 		t.Fatal(err)
 	}
-	listener, err := net.Listen("unix", filepath.Join(root, ".raf", "bridge.sock"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer listener.Close()
-
 	expected := "[\n  {\"role\":\"system\",\"content\":\"instructions\"},\n  {\"role\":\"toolResult\",\"toolName\":\"bash\",\"content\":[{\"type\":\"text\",\"text\":\"ok\"}]}\n]\n"
-	request := make(chan map[string]string, 2)
-	go func() {
-		for range 2 {
-			connection, err := listener.Accept()
-			if err != nil {
-				return
-			}
-			var value map[string]string
-			if err := json.NewDecoder(connection).Decode(&value); err != nil {
-				connection.Close()
-				return
-			}
-			request <- value
-			json.NewEncoder(connection).Encode(map[string]string{"context": expected})
-			connection.Close()
-		}
-	}()
-
 	node := &contextNode{
 		agentPath: "agent-1",
 		control: &controller{
@@ -68,6 +42,9 @@ func TestContextNodeReadsBridgeProviderMessages(t *testing.T) {
 			adminUID:   501,
 			agentsRoot: agentsRoot,
 		},
+	}
+	if err := os.WriteFile(contextSnapshotPath(node.control, node.agentPath), []byte(expected), 0o600); err != nil {
+		t.Fatal(err)
 	}
 	var attributes fuse.AttrOut
 	if errno := node.Getattr(context.Background(), nil, &attributes); errno != 0 {
@@ -100,11 +77,11 @@ func TestContextNodeReadsBridgeProviderMessages(t *testing.T) {
 	if string(data) != expected {
 		t.Fatalf("context = %q, want %q", data, expected)
 	}
-	for range 2 {
-		value := <-request
-		if value["action"] != "context" || value["agentId"] != "agent-1" {
-			t.Fatalf("bridge request = %v", value)
-		}
+	if errno := node.Getattr(context.Background(), nil, &attributes); errno != 0 {
+		t.Fatal(errno)
+	}
+	if attributes.Attr.Size != uint64(len(expected)) {
+		t.Fatalf("context size = %d, want %d", attributes.Attr.Size, len(expected))
 	}
 }
 

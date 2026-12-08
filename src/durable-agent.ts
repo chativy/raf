@@ -1,8 +1,8 @@
 // One DurableAgent owns the Pi conversation and durable task scheduler for one filesystem agent.
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Models } from "@earendil-works/pi-ai/models";
@@ -33,6 +33,7 @@ import { obj, str, unknown } from "@earendil-works/pi-schema";
 import type { AgentConfig, AgentIdentity, JournalEvent } from "./protocol.ts";
 import { parseInputValue, serializeInputValue } from "./input-value.ts";
 import {
+  contextSnapshotPath,
   inquiryDataPath,
   mountSystemPromptPath,
   mountedAgentDir,
@@ -93,6 +94,8 @@ export class DurableAgent {
   #active = 0;
   #failed = false;
   #responseText = "";
+  #snapshotWrite = Promise.resolve();
+  #snapshotQueued = false;
   #closed = false;
 
   private constructor(
@@ -231,7 +234,9 @@ export class DurableAgent {
     harness.resume();
     const liveWatch = await harness.watchDoc(LiveDoc, root.id, context);
     if (liveWatch === undefined) throw new Error("Live document is unavailable");
-    return new DurableAgent(options, harness, root, liveWatch, stateFiles, inquiryState);
+    const agent = new DurableAgent(options, harness, root, liveWatch, stateFiles, inquiryState);
+    await agent.refreshContextSnapshot();
+    return agent;
   }
 
   startLiveUpdates(): void {
@@ -245,6 +250,7 @@ export class DurableAgent {
         await this.#stateFiles.writeResponse(text);
       }
       await this.#recordTools(message, call.value.tools, call.value.nestedTools);
+      this.#scheduleContextSnapshot();
       const tools = call.value.tools;
       if (
         this.#inquiryState.pending === undefined &&
@@ -460,6 +466,7 @@ export class DurableAgent {
         text,
         at: new Date().toISOString(),
       });
+      await this.refreshContextSnapshot();
       return "done";
     } catch (error) {
       this.#failed = true;
@@ -507,6 +514,28 @@ export class DurableAgent {
     return `${JSON.stringify(view.messages, null, 2)}\n`;
   }
 
+  async refreshContextSnapshot(): Promise<void> {
+    const data = await this.contextJson();
+    const path = contextSnapshotPath(this.#options.stateRoot, this.#options.agentId);
+    await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+    const temporary = `${path}.${randomUUID()}.tmp`;
+    await writeFile(temporary, data, { mode: 0o600 });
+    await rename(temporary, path);
+  }
+
+  #scheduleContextSnapshot(): void {
+    if (this.#snapshotQueued) return;
+    this.#snapshotQueued = true;
+    this.#snapshotWrite = this.#snapshotWrite.then(async () => {
+      this.#snapshotQueued = false;
+      try {
+        await this.refreshContextSnapshot();
+      } catch (error) {
+        process.stderr.write(`[${this.#options.agentId}] context snapshot: ${errorText(error)}\n`);
+      }
+    });
+  }
+
   async answer(event: JournalEvent): Promise<void> {
     const pending = this.#inquiryState.pending;
     if (
@@ -543,6 +572,7 @@ export class DurableAgent {
       });
       this.#inquiryState.pending = undefined;
       await this.#stateFiles.writeStatus("running", `answer ${pending.id}`);
+      this.#scheduleContextSnapshot();
     } finally {
       this.#answering.delete(pending.id);
     }
