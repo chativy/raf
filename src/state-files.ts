@@ -198,6 +198,10 @@ async function replaceFileOnce(path: string, value: string): Promise<void> {
         renamed = true;
         return;
       } catch (error) {
+        if (isMissing(error)) {
+          await writeFile(path, value, { mode: 0o600 });
+          return;
+        }
         if (!isBusy(error) || attempt === 4) throw error;
         await new Promise((resolve) => setTimeout(resolve, 10 * (attempt + 1)));
       }
