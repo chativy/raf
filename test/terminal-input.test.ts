@@ -7,8 +7,17 @@ test("shift-enter inserts a newline and enter submits", () => {
   assert.deepEqual(decoder.push("\x1b[13;2u"), [{ type: "newline" }]);
   assert.deepEqual(decoder.push("\x1b[13;2:1u"), [{ type: "newline" }]);
   assert.deepEqual(decoder.push("\x1b[13;2:2u"), [{ type: "newline" }]);
+  assert.deepEqual(decoder.push("\x1b[13;66u"), [{ type: "newline" }]);
   assert.deepEqual(decoder.push("\n"), [{ type: "newline" }]);
   assert.deepEqual(decoder.push("\r"), [{ type: "submit" }]);
+});
+
+test("kitty control-key sequences exit and open agents", () => {
+  const decoder = new TerminalInputDecoder();
+  assert.deepEqual(decoder.push("\x1b[99;5u"), [{ type: "exit" }]);
+  assert.deepEqual(decoder.push("\x1b[100;5:1u"), [{ type: "exit" }]);
+  assert.deepEqual(decoder.push("\x1b[103;5u"), [{ type: "agents" }]);
+  assert.deepEqual(decoder.push("\x1b[99;5:3u"), []);
 });
 
 test("bracketed paste keeps multiple lines in one text event", () => {

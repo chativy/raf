@@ -53,6 +53,18 @@ export class TerminalInputDecoder {
       }
       if (PASTE_START.startsWith(this.#buffer)) break;
 
+      const kittyKey = /^\x1b\[(\d+)(?::\d+)?;(\d+)(?::(\d+))?(?:;[0-9:]+)*u/.exec(this.#buffer);
+      if (kittyKey !== null) {
+        this.#buffer = this.#buffer.slice(kittyKey[0].length);
+        const event = kittyKeyEvent(
+          Number(kittyKey[1]),
+          Number(kittyKey[2]),
+          kittyKey[3] === undefined ? 1 : Number(kittyKey[3]),
+        );
+        if (event !== undefined) events.push(event);
+        continue;
+      }
+
       const key = KEY_SEQUENCES.find((value) => this.#buffer.startsWith(value.sequence));
       if (key !== undefined) {
         this.#buffer = this.#buffer.slice(key.sequence.length);
@@ -87,6 +99,18 @@ export class TerminalInputDecoder {
     }
     return events;
   }
+}
+
+function kittyKeyEvent(code: number, encodedModifiers: number, eventType: number): TerminalInputEvent | undefined {
+  if (eventType === 3) return undefined;
+  const modifiers = encodedModifiers - 1;
+  const shift = modifiers & 1;
+  const control = modifiers & 4;
+  if (code === 13 && shift) return { type: "newline" };
+  if (code === 99 && control) return { type: "exit" };
+  if (code === 100 && control) return { type: "exit" };
+  if (code === 103 && control) return { type: "agents" };
+  return undefined;
 }
 
 function escapeSequenceLength(value: string): number {
